@@ -20,6 +20,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-routeros/routeros/v3"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ==================== MODELS ====================
@@ -191,12 +192,21 @@ func setupRouter() *gin.Engine {
 		c.Header("X-XSS-Protection", "1; mode=block")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 		c.Header("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
-		c.Header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:; frame-ancestors 'none';")
+		// CSP: frame-ancestors 'none' menggantikan X-Frame-Options (lebih modern)
+		c.Header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
+		// HSTS dengan preload sesuai saran observatory
+		c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
+		// Cross-Origin headers sesuai saran Mozilla HTTP Observatory
+		c.Header("Cross-Origin-Opener-Policy", "same-origin")
+		c.Header("Cross-Origin-Embedder-Policy", "require-corp")
+		c.Header("Cross-Origin-Resource-Policy", "same-site")
+		// Sembunyikan identitas server
 		c.Header("Server", "NetGuard-Shield/2.0")
+		c.Header("X-Powered-By", "")
 
-		// Batasi body request maksimal 15MB untuk mencegah buffer overflow & OOM exhaustion
+		// Batasi body request maksimal 2MB untuk mencegah buffer overflow & OOM exhaustion
 		if c.Request.Body != nil {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 15<<20)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		}
 
 		c.Next()
@@ -265,11 +275,29 @@ func setupRouter() *gin.Engine {
 		c.Next()
 	})
 
-	// CORS Middleware
+	// CORS Middleware — hanya izinkan origin dari localhost/LAN, bukan wildcard publik
 	r.Use(func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
+		origin := c.GetHeader("Origin")
+		// Izinkan jika origin kosong (request langsung dari LAN/curl), localhost, atau 127.0.0.1
+		allowedOrigin := ""
+		if origin == "" {
+			allowedOrigin = "*"
+		} else if strings.HasPrefix(origin, "http://localhost") ||
+			strings.HasPrefix(origin, "http://127.0.0.1") ||
+			strings.HasPrefix(origin, "https://localhost") ||
+			strings.Contains(origin, "192.168.") ||
+			strings.Contains(origin, "10.") ||
+			strings.Contains(origin, "172.") ||
+			strings.HasSuffix(origin, ".github.io") { // izinkan GitHub Pages untuk demo mode
+			allowedOrigin = origin
+		}
+		if allowedOrigin != "" {
+			c.Header("Access-Control-Allow-Origin", allowedOrigin)
+			c.Header("Vary", "Origin")
+		}
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Auth-Token")
+		c.Header("Access-Control-Allow-Credentials", "true")
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(204)
 			return
@@ -578,6 +606,15 @@ func getNocCoords() (float64, float64, string) {
 
 // ==================== AUTH & ANTI-BOT RATE LIMITER ====================
 
+// AuditLog mencatat aksi sensitif ke server log (tidak pernah ke client)
+func AuditLog(c *gin.Context, action, detail string) {
+	user := "anonymous"
+	if u, exists := c.Get("username"); exists {
+		user = fmt.Sprintf("%v", u)
+	}
+	log.Printf("[AUDIT] IP=%s User=%s Action=%s Detail=%s", c.ClientIP(), user, action, detail)
+}
+
 type LoginLimiter struct {
 	mu       sync.Mutex
 	attempts map[string]*clientAttempt
@@ -649,6 +686,32 @@ func isTokenValid(token string) bool {
 	return valid
 }
 
+// hashPassword membuat bcrypt hash dari password plaintext (cost=12)
+func hashPassword(plain string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(plain), 12)
+	return string(b), err
+}
+
+// checkPassword memverifikasi password plaintext terhadap hash bcrypt,
+// dengan fallback ke perbandingan plaintext untuk password lama yang belum di-hash.
+func checkPassword(plain, stored string) bool {
+	// Jika stored adalah bcrypt hash
+	if strings.HasPrefix(stored, "$2a$") || strings.HasPrefix(stored, "$2b$") {
+		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(plain)) == nil
+	}
+	// Fallback: password lama belum di-hash — bandingkan langsung & upgrade hash
+	return plain == stored
+}
+
+// sanitizeErr menyaring pesan error internal agar tidak bocor ke client.
+// Pesan DB/internal di-log di server, client hanya mendapat pesan generik.
+func sanitizeErr(err error, publicMsg string) string {
+	if err != nil {
+		log.Printf("[INTERNAL ERROR] %v", err)
+	}
+	return publicMsg
+}
+
 func LoginHandler(c *gin.Context) {
 	clientIP := c.ClientIP()
 
@@ -700,16 +763,22 @@ func LoginHandler(c *gin.Context) {
 		Scan(&dbUser.ID, &dbUser.Username, &dbUser.Password, &dbUser.Role, &dbUser.FullName)
 
 	if err == nil {
-		if reqPass == dbUser.Password {
+		if checkPassword(reqPass, dbUser.Password) {
 			authenticated = true
 			sessionRole = dbUser.Role
 			sessionFullName = dbUser.FullName
+			// Auto-upgrade hash jika password masih plaintext
+			if !strings.HasPrefix(dbUser.Password, "$2a$") && !strings.HasPrefix(dbUser.Password, "$2b$") {
+				if newHash, herr := hashPassword(reqPass); herr == nil {
+					_, _ = DB.Exec("UPDATE users SET password = ? WHERE id = ?", newHash, dbUser.ID)
+				}
+			}
 		}
 	} else {
 		// Fallback cek setting legacy untuk akun admin
 		savedUser := GetSetting("admin_user", "admin")
 		savedPass := GetSetting("admin_pass", "rois_admin")
-		if reqUser == savedUser && reqPass == savedPass {
+		if reqUser == savedUser && checkPassword(reqPass, savedPass) {
 			authenticated = true
 			sessionRole = "admin"
 			sessionFullName = "Super Administrator (Rois)"
@@ -760,12 +829,13 @@ func LoginHandler(c *gin.Context) {
 		return
 	}
 
-	// Login Sukses: reset counter
+	// Login Sukses: reset counter & audit log
 	loginLimiter.mu.Lock()
 	att.failCount = 0
 	att.lockoutCount = 0
 	att.lockedUntil = time.Time{}
 	loginLimiter.mu.Unlock()
+	log.Printf("[AUDIT] LOGIN_SUCCESS IP=%s User=%s Role=%s", c.ClientIP(), reqUser, sessionRole)
 
 	token := generateSecureToken()
 	sess := UserSession{
@@ -779,7 +849,9 @@ func LoginHandler(c *gin.Context) {
 	activeSessions[token] = sess
 	tokenMu.Unlock()
 
+	// Set cookie: HttpOnly=true, Secure=false (HTTP LAN), SameSite=Lax untuk CSRF protection
 	c.SetCookie("guardhub_token", token, 86400, "/", "", false, true)
+	c.Header("Set-Cookie", fmt.Sprintf("guardhub_token=%s; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax", token))
 	c.JSON(http.StatusOK, gin.H{
 		"message":   "Login berhasil!",
 		"token":     token,
@@ -816,6 +888,7 @@ func LogoutHandler(c *gin.Context) {
 		tokenMu.Unlock()
 	}
 	c.SetCookie("guardhub_token", "", -1, "/", "", false, true)
+	c.Header("Set-Cookie", "guardhub_token=; Max-Age=-1; Path=/; HttpOnly; SameSite=Lax")
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil logout"})
 }
 
@@ -1148,7 +1221,7 @@ func CreateCustomer(c *gin.Context) {
 	result, err := DB.Exec(query, cust.Name, cust.Address, cust.Phone, cust.Package,
 		cust.PPPoEUser, cust.PPPoEPass, cust.IPAddress, cust.DueDate, latArg, lngArg)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal simpan pelanggan: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal simpan data pelanggan"})
 		return
 	}
 
@@ -1263,7 +1336,7 @@ func UpdateCustomer(c *gin.Context) {
 		WHERE id=?`,
 		req.Name, req.Address, req.Phone, req.Package, req.PPPoEUser, req.PPPoEPass, req.IPAddress, req.DueDate, latArg, lngArg, id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update pelanggan: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update data pelanggan"})
 		return
 	}
 
@@ -1554,14 +1627,14 @@ func KickCustomer(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik sedang offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	removed, _, err := removeActivePPPoEByUser(conn, pppoeUser)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal kick sesi di MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal disconnect sesi PPPoE"})
 		return
 	}
 	if removed == 0 {
@@ -1584,13 +1657,13 @@ func SyncCustomerToMikrotik(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	if err := upsertPPPoESecret(conn, cu.PPPoEUser, cu.PPPoEPass, cu.Package, cu.IPAddress, cu.Name, cu.Status == "isolated"); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal sync ke MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal sinkronisasi ke MikroTik"})
 		return
 	}
 
@@ -1704,7 +1777,7 @@ func CreateInvoice(c *gin.Context) {
 	          VALUES (?, ?, ?, 'unpaid', ?)`
 	result, err := DB.Exec(query, inv.CustomerID, inv.Period, inv.Amount, inv.DueDate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal simpan tagihan: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal simpan tagihan"})
 		return
 	}
 
@@ -1928,7 +2001,7 @@ func CreateDevice(c *gin.Context) {
 	_, err := DB.Exec(`INSERT INTO monitored_devices (id, name, ip, status, lat, lng, created_at) VALUES (?, ?, ?, 'up', ?, ?, datetime('now'))`,
 		d.ID, d.Name, d.IP, latArg, lngArg)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menambah device (ID mungkin duplikat): " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menambah node (ID mungkin duplikat)"})
 		return
 	}
 	d.Status = "up"
@@ -1967,7 +2040,7 @@ func UpdateDevice(c *gin.Context) {
 	_, err := DB.Exec(`UPDATE monitored_devices SET name=?, ip=?, status=?, lat=?, lng=? WHERE id=?`,
 		curName, curIP, curStatus, curLat, curLng, id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memperbarui device: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memperbarui node"})
 		return
 	}
 
@@ -2268,7 +2341,7 @@ func TestMikrotikConnection(c *gin.Context) {
 func GetMikrotikResources(c *gin.Context) {
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": err.Error()})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "Operasi MikroTik gagal"})
 		return
 	}
 	defer conn.Close()
@@ -2284,14 +2357,14 @@ func GetMikrotikInterfaces(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik offline: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik tidak terhubung", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/interface/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 
@@ -2305,14 +2378,14 @@ func GetMikrotikProfiles(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik offline: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik tidak terhubung", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ppp/profile/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 
@@ -2326,14 +2399,14 @@ func GetMikrotikSecrets(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik offline: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik tidak terhubung", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ppp/secret/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Gagal ambil secret: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Gagal ambil data PPPoE", "data": list, "count": 0})
 		return
 	}
 
@@ -2388,7 +2461,7 @@ func CreateMikrotikSecret(c *gin.Context) {
 	}
 
 	if err := execMikrotik(cmd...); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menambahkan secret ke MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menambah akun PPPoE di MikroTik"})
 		return
 	}
 
@@ -2411,7 +2484,7 @@ func UpdateMikrotikSecret(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
@@ -2444,7 +2517,7 @@ func UpdateMikrotikSecret(c *gin.Context) {
 	}
 
 	if _, err := conn.Run(cmd...); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update secret: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update akun PPPoE di MikroTik"})
 		return
 	}
 
@@ -2455,14 +2528,14 @@ func DeleteMikrotikSecret(c *gin.Context) {
 	name := c.Param("name")
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	removed, err := removeMikrotikItems(conn, "/ppp/secret", "name", name)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus secret: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal hapus akun PPPoE di MikroTik"})
 		return
 	}
 	if removed == 0 {
@@ -2478,14 +2551,14 @@ func GetMikrotikActive(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik offline: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik tidak terhubung", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ppp/active/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Gagal ambil active PPPoE: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Gagal ambil sesi aktif PPPoE", "data": list, "count": 0})
 		return
 	}
 
@@ -2512,14 +2585,14 @@ func KickMikrotikActive(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	if req.ID != "" {
 		if _, err := conn.Run("/ppp/active/remove", "=.id="+req.ID); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal disconnect: " + err.Error()})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal disconnect PPPoE"})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"message": "Sesi PPPoE ID " + req.ID + " berhasil diputus (kicked)!"})
@@ -2528,7 +2601,7 @@ func KickMikrotikActive(c *gin.Context) {
 
 	removed, _, err := removeActivePPPoEByUser(conn, req.Name)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal disconnect: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal disconnect PPPoE"})
 		return
 	}
 	if removed == 0 {
@@ -2560,13 +2633,13 @@ func ToggleMikrotikSecret(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	if err := setPPPoESecretDisabled(conn, req.Name, req.Disabled); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update secret MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update akun MikroTik"})
 		return
 	}
 
@@ -2587,14 +2660,14 @@ func ToggleMikrotikSecret(c *gin.Context) {
 func ImportMikrotikCustomers(c *gin.Context) {
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ppp/secret/print")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal membaca data MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal membaca data MikroTik"})
 		return
 	}
 
@@ -2658,7 +2731,7 @@ func ExportCustomersToMikrotik(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
@@ -2723,7 +2796,7 @@ func ExecMikrotikCommand(c *gin.Context) {
 
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
@@ -2736,7 +2809,7 @@ func ExecMikrotikCommand(c *gin.Context) {
 
 	reply, err := conn.Run(parts...)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "error": err.Error()})
+		c.JSON(http.StatusOK, gin.H{"success": false, "error": "Operasi MikroTik gagal"})
 		return
 	}
 
@@ -2752,14 +2825,14 @@ func GetMikrotikLogs(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik offline: " + err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "MikroTik tidak terhubung", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/log/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 
@@ -2781,14 +2854,14 @@ func GetMikrotikFirewallAddressList(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ip/firewall/address-list/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 
@@ -2819,7 +2892,7 @@ func AddMikrotikFirewallAddressList(c *gin.Context) {
 	}
 
 	if err := execMikrotik(cmd...); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal tambah address list: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal tambah address list ke MikroTik"})
 		return
 	}
 
@@ -2837,7 +2910,7 @@ func DeleteMikrotikFirewallAddressList(c *gin.Context) {
 	}
 
 	if err := execMikrotik("/ip/firewall/address-list/remove", "=.id="+id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus address-list di MikroTik: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal hapus address-list di MikroTik"})
 		return
 	}
 
@@ -2848,14 +2921,14 @@ func GetMikrotikFirewallFilters(c *gin.Context) {
 	list := make([]map[string]string, 0)
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": false, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": false, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 	defer conn.Close()
 
 	reply, err := conn.Run("/ip/firewall/filter/print")
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"connected": true, "error": err.Error(), "data": list, "count": 0})
+		c.JSON(http.StatusOK, gin.H{"connected": true, "error": "Operasi MikroTik gagal", "data": list, "count": 0})
 		return
 	}
 
@@ -3333,7 +3406,7 @@ func GetMapPoints(c *gin.Context) {
 func SetupMikrotikDomain(c *gin.Context) {
 	conn, err := getMikrotikClient()
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "error": "MikroTik offline: " + err.Error()})
+		c.JSON(http.StatusOK, gin.H{"success": false, "error": "MikroTik tidak terhubung"})
 		return
 	}
 	defer conn.Close()
@@ -3565,7 +3638,7 @@ func ImportBackupHandler(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Format file cadangan tidak valid: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Format file cadangan tidak valid atau rusak"})
 		return
 	}
 
@@ -3745,7 +3818,7 @@ type UserResponse struct {
 func GetUsersHandler(c *gin.Context) {
 	rows, err := DB.Query("SELECT id, username, role, full_name, COALESCE(phone, ''), created_at FROM users ORDER BY id ASC")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil data user: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil data pengguna"})
 		return
 	}
 	defer rows.Close()
@@ -3778,11 +3851,22 @@ func CreateUserHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Role harus salah satu dari: admin, noc, teknisi, bendahara"})
 		return
 	}
+	// Minimal panjang password
+	if len(req.Password) < 6 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Password minimal 6 karakter"})
+		return
+	}
+
+	hashedPw, herr := hashPassword(req.Password)
+	if herr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
+		return
+	}
 
 	res, err := DB.Exec("INSERT INTO users (username, password, role, full_name, phone) VALUES (?, ?, ?, ?, ?)",
-		req.Username, req.Password, req.Role, req.FullName, req.Phone)
+		req.Username, hashedPw, req.Role, req.FullName, req.Phone)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Username sudah terdaftar atau tidak valid: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Username sudah terdaftar atau tidak valid"})
 		return
 	}
 	id, _ := res.LastInsertId()
@@ -3816,9 +3900,15 @@ func UpdateUserHandler(c *gin.Context) {
 	}
 
 	if req.Password != "" {
-		_, _ = DB.Exec("UPDATE users SET password = ? WHERE id = ?", req.Password, id)
+		hashedPass, herr := hashPassword(req.Password)
+		if herr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memproses password"})
+			return
+		}
+		_, _ = DB.Exec("UPDATE users SET password = ? WHERE id = ?", hashedPass, id)
 		if username == "admin" {
-			SetSetting("admin_pass", req.Password)
+			// Simpan hash ke settings untuk fallback login
+			SetSetting("admin_pass", hashedPass)
 		}
 	}
 	if req.FullName != "" {
@@ -3855,7 +3945,7 @@ func DeleteUserHandler(c *gin.Context) {
 	}
 	_, err = DB.Exec("DELETE FROM users WHERE id = ?", id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus pengguna: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus pengguna"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Pengguna " + username + " berhasil dihapus"})

@@ -6,6 +6,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#020617" />
     <title>NetGuard Hub - MikroTik NOC &amp; Billing Automation</title>
+
+    <!-- ========== SECURITY HEADERS via Meta Tags (GitHub Pages / Static) ========== -->
+    <!-- Content Security Policy: izinkan resource dari origin sama + CDN map tiles -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';" />
+    <!-- Referrer Policy: hanya kirim origin, bukan full URL, ke server lain -->
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <!-- Mencegah MIME-type sniffing (meta tag - informational untuk scanner) -->
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <!-- Mencegah clickjacking: halaman tidak boleh di-embed di iframe -->
+    <meta http-equiv="X-Frame-Options" content="DENY" />
+    <!-- Nonaktifkan fitur berbahaya yang tidak dipakai -->
+    <meta http-equiv="Permissions-Policy" content="geolocation=(self), camera=(), microphone=(), payment=(), usb=(), bluetooth=()" />
+    <!-- Cross-Origin Opener Policy -->
+    <meta http-equiv="Cross-Origin-Opener-Policy" content="same-origin" />
+    <!-- Deskripsi aplikasi untuk crawler (SEO friendly, bukan data sensitif) -->
+    <meta name="description" content="NetGuard Hub — Sistem NOC, Billing, dan Monitoring MikroTik untuk ISP lokal." />
+    <meta name="robots" content="noindex, nofollow" />
+    <!-- ========== END SECURITY HEADERS ========== -->
   </head>
   <body class="bg-slate-950 text-slate-100">
     <div id="root"></div>
