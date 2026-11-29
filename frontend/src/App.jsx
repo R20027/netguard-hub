@@ -578,7 +578,7 @@ function App() {
       {/* MAIN VIEW CONTENT (WITH SMOOTH FLUID TRANSITION ON TAB/ROLE CHANGE) */}
       <main key={`${tab}-${userRole}`} className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-6 flex-1 animate-fade-in-up">
         {tab === 'tickets' && <Tickets onSwitchTab={handleSwitchTab} mtStatus={mtStatus} isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} />}
+        {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} mtStatus={mtStatus} />}
         {tab === 'customers' && <Customers onSwitchTab={handleSwitchTab} isLargeText={isLargeText} userRole={userRole} />}
         {tab === 'invoices' && <Invoices isLargeText={isLargeText} userRole={userRole} />}
         {tab === 'finance' && <FinanceReport isLargeText={isLargeText} />}

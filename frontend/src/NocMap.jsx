@@ -87,18 +87,6 @@ const DEMO_POINTS_JEMBER = [
     detail: 'PPPoE Active: budi_net • Sanggrahan Curahkalong',
     location_source: 'customer',
   },
-  {
-    id: 'ticket-1',
-    ticket_id: 1,
-    title: 'Kabel Dropcore Putus Dekat Lapangan Sanggrahan',
-    type: 'ticket',
-    status: 'problem',
-    priority: 'P1',
-    lat: -8.1295,
-    lng: 113.5407,
-    detail: 'Laporan gangguan kabel FO dropcore Sanggrahan Curahkalong',
-    location_source: 'gps',
-  },
 ];
 
 // CARTO Basemaps API Key dari akun pengguna (5,000,000 req/bulan)
@@ -158,7 +146,7 @@ const MAP_STYLES = {
   },
 };
 
-export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, userRole }) {
+export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, userRole, mtStatus }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
@@ -166,6 +154,7 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
   const tileLayerRef = useRef(null);
   const markersMapRef = useRef({});
   const hasCenteredInitiallyRef = useRef(false);
+  const watchIdRef = useRef(null);
 
   // Live User GPS Location (Google Maps Style Blue Dot)
   const [userLocation, setUserLocation] = useState(null); // { lat, lng, accuracy, addressName, village, subdistrict, city }
@@ -374,54 +363,116 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     }
   };
 
-  // Deteksi Live GPS Pengguna (Browser / HP Geolocation)
+  // Deteksi Live GPS Pengguna (Browser / HP Geolocation Real-time Satelit)
   const detectUserLocation = (autoFly = false) => {
     if (!navigator.geolocation) {
-      alert('Browser tidak mendukung fitur Geolocation GPS.');
+      alert('Browser atau perangkat ini tidak mendukung fitur Geolocation GPS.');
       return;
     }
     setLocatingUser(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
-        const geo = await reverseGeocode(latitude, longitude);
-        const locData = {
+
+    const applyLocation = async (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const geo = await reverseGeocode(latitude, longitude);
+      const locData = {
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+        addressName: geo.addressName,
+        village: geo.village,
+        subdistrict: geo.subdistrict,
+        city: geo.city,
+      };
+      setUserLocation(locData);
+      updateUserMarkerOnMap(latitude, longitude, accuracy, locData);
+
+      if (autoFly && mapInstanceRef.current) {
+        mapInstanceRef.current.flyTo([latitude, longitude], 17, { duration: 1.0 });
+      }
+
+      // Jika router NOC saat ini masih default Jakarta, sarankan pindah ke posisi pengguna (misal Jember)
+      if (Math.abs(nocCenter.lat - (-6.1754)) < 0.05 && Math.abs(nocCenter.lng - 106.8272) < 0.05) {
+        setLocationNotice({
           lat: latitude,
           lng: longitude,
-          accuracy,
           addressName: geo.addressName,
-          village: geo.village,
-          subdistrict: geo.subdistrict,
-          city: geo.city,
-        };
-        setUserLocation(locData);
-        updateUserMarkerOnMap(latitude, longitude, accuracy, locData);
+        });
+      }
+      setLocatingUser(false);
+    };
 
-        if (autoFly && mapInstanceRef.current) {
-          mapInstanceRef.current.flyTo([latitude, longitude], 16, { duration: 1.2 });
-        }
-
-        // Jika router NOC saat ini masih default Jakarta, sarankan pindah ke posisi pengguna (misal Jember)
-        if (Math.abs(nocCenter.lat - (-6.1754)) < 0.05 && Math.abs(nocCenter.lng - 106.8272) < 0.05) {
-          setLocationNotice({
-            lat: latitude,
-            lng: longitude,
-            addressName: geo.addressName,
-          });
-        }
-        setLocatingUser(false);
-      },
+    // 1. Kunci posisi satelit presisi (maximumAge: 0 untuk mencegah cache lama yang tidak akurat)
+    navigator.geolocation.getCurrentPosition(
+      applyLocation,
       (err) => {
         setLocatingUser(false);
-        console.warn('GPS reading error:', err.message);
+        console.warn('GPS reading info:', err.message);
         if (autoFly) {
           alert(
-            `GPS belum aktif atau ditolak (${err.message}).\n\nTips:\n1. Pastikan fitur Lokasi di HP/Komputer aktif.\n2. Jika menggunakan HTTP LAN (192.168.x.x), Chrome terkadang membatasi GPS otomatis. Anda bisa langsung gunakan tombol cepat '📍 Jember Pusat' atau ketik nama desa/kecamatan pada pencarian lalu klik peta!`
+            `GPS belum aktif atau ditolak (${err.message}).\n\nTips Akurasi:\n1. Di HP: Pastikan menu Lokasi/GPS aktif dan browser diizinkan mengakses "Lokasi Presisi / Tepat".\n2. Di Laptop: Laptop tidak memiliki chip GPS satelit sehingga lokasi didasarkan pada jaringan Wi-Fi ISP. Gunakan HP untuk akurasi hingga beberapa meter!`
           );
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }
     );
+
+    // 2. Aktifkan pelacakan satelit kontinyu (watchPosition) agar titik terus mengunci semakin akurat saat HP digerakkan
+    if (!watchIdRef.current) {
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          setUserLocation((prev) => {
+            const locData = {
+              lat: latitude,
+              lng: longitude,
+              accuracy,
+              addressName: prev?.addressName || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+              village: prev?.village || '',
+              subdistrict: prev?.subdistrict || '',
+              city: prev?.city || '',
+            };
+            updateUserMarkerOnMap(latitude, longitude, accuracy, locData);
+            return locData;
+          });
+        },
+        null,
+        { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
+      );
+    }
+  };
+
+  // Kalibrasikan koordinat titik trouble / pelanggan / perangkat langsung ke GPS HP saat ini
+  const handleCalibratePointToUserGPS = async (point) => {
+    let loc = userLocation;
+    if (!loc) {
+      alert('Sedang mengunci sinyal GPS HP Anda... Silakan tunggu sebentar.');
+      detectUserLocation(true);
+      return;
+    }
+
+    const isAccurate = loc.accuracy <= 25;
+    const confirmMsg = `Kalibrasikan posisi "${point.title}" ke koordinat GPS HP Anda saat ini?\n\nKoordinat: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}\nAkurasi: ±${Math.round(loc.accuracy)} meter (${isAccurate ? '🟢 Satelit HP Akurat' : '🟡 Perkiraan Jaringan'})\n\nTitik di peta akan langsung digeser tepat ke tempat Anda berdiri!`;
+    if (!confirm(confirmMsg)) return;
+
+    try {
+      const tID = point.ticket_id || point.ticketID;
+      if (tID) {
+        await axios.patch(`${API}/tickets/${tID}/location`, { lat: loc.lat, lng: loc.lng });
+      } else if (point.customer_id) {
+        await axios.patch(`${API}/customers/${point.customer_id}/location`, { lat: loc.lat, lng: loc.lng });
+      } else if (point.device_id) {
+        await axios.patch(`${API}/devices/${encodeURIComponent(point.device_id)}`, { lat: loc.lat, lng: loc.lng });
+      } else if (point.type === 'router') {
+        await axios.put(`${API}/map/noc-location`, { lat: loc.lat, lng: loc.lng });
+      }
+      alert(`✅ Titik "${point.title}" berhasil digeser presisi ke koordinat GPS Anda!`);
+      await loadMapPoints();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.flyTo([loc.lat, loc.lng], 18, { duration: 1.0 });
+      }
+    } catch (err) {
+      alert('Gagal mengalibrasi koordinat: ' + (err.response?.data?.error || err.message));
+    }
   };
 
   // Pindahkan Router Pusat NOC ke Koordinat GPS Saat Ini
@@ -779,7 +830,13 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     loadMapPoints();
     detectUserLocation(false);
     const interval = setInterval(loadMapPoints, 12000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (watchIdRef.current && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -906,14 +963,17 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
               🧭 Buka Arah di Google Maps
             </a>
           </div>
-          <div style="display: flex; gap: 6px; margin-top: 8px;">
+          <div style="display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap;">
             ${tID ? `
               <button id="btn-resolve-${tID}" style="flex: 1; background: #2563eb; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;">
-                ✓ Selesaikan #${tID}
+                ✓ Selesai #${tID}
               </button>
             ` : ''}
-            <button id="btn-move-${p.id}" style="flex: 1; background: #0f172a; color: #38bdf8; border: 1px solid #334155; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;">
-              📌 Pindah Titik
+            <button id="btn-cal-${p.id}" style="flex: 1; background: #059669; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Tarik dan kalibrasikan titik ini tepat ke posisi GPS HP/Laptop Anda saat ini">
+              🎯 Geser ke GPS HP
+            </button>
+            <button id="btn-move-${p.id}" style="background: #0f172a; color: #38bdf8; border: 1px solid #334155; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Klik lokasi baru langsung di peta">
+              📌 Pin
             </button>
           </div>
         </div>
@@ -925,6 +985,10 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
         if (tID) {
           const btn = document.getElementById(`btn-resolve-${tID}`);
           if (btn) btn.onclick = () => handleResolveTicket(tID);
+        }
+        const calBtn = document.getElementById(`btn-cal-${p.id}`);
+        if (calBtn) {
+          calBtn.onclick = () => handleCalibratePointToUserGPS(p);
         }
         const moveBtn = document.getElementById(`btn-move-${p.id}`);
         if (moveBtn) {

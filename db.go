@@ -135,6 +135,9 @@ func InitDBWithDSN(dsn string) {
 	// Auto-migrate tiket gangguan agar presisi di Curahkalong Bangsalsari
 	_, _ = DB.Exec("UPDATE tickets SET lat = -8.130588, lng = 113.540639 WHERE lat BETWEEN -8.25 AND -8.18 OR lat BETWEEN -6.3 AND -6.1")
 
+	// Bersihkan tiket palsu / mock / auto yang dibuat sebelum MikroTik terhubung
+	_, _ = DB.Exec("DELETE FROM tickets WHERE title LIKE '%[MikroTik Down]%' OR title LIKE '%[AUTO]%' OR title LIKE '%Kabel Dropcore Putus%'")
+
 	log.Println("✅ Database SQLite & semua tabel siap!")
 }
 

@@ -2932,17 +2932,9 @@ func runMikrotikSentinel() (int, int, []string) {
 	nocLat, nocLng, _ := getNocCoords()
 
 	if err != nil {
-		devID := "mikrotik-host-" + host
-		var hasOpen bool
-		DB.QueryRow("SELECT EXISTS(SELECT 1 FROM tickets WHERE device_id=? AND status='open')", devID).Scan(&hasOpen)
-		if !hasOpen && host != "" {
-			title := fmt.Sprintf("[MikroTik Down] Router (%s) Tidak Merespon / Terputus", host)
-			DB.Exec("INSERT INTO tickets (title, priority, status, device_id, lat, lng, created_at) VALUES (?, 'P0', 'open', ?, ?, ?, datetime('now'))",
-				title, devID, nocLat, nocLng)
-			createdCount++
-		}
-		issues = append(issues, "Koneksi MikroTik offline: "+err.Error())
-		return createdCount, resolvedCount, issues
+		// Ketika router belum terhubung, jangan buat tiket gangguan palsu
+		issues = append(issues, "Koneksi MikroTik offline (Standby): "+err.Error())
+		return 0, 0, issues
 	}
 	defer conn.Close()
 
@@ -3165,10 +3157,9 @@ func GetMapPoints(c *gin.Context) {
 	host := GetSetting("mikrotik_host", "192.168.88.1")
 	nocLat, nocLng, nocName := getNocCoords()
 
-	mtStatus := "up"
-	if conn, err := getMikrotikClient(); err != nil {
-		mtStatus = "problem"
-	} else {
+	mtStatus := "standby"
+	if conn, err := getMikrotikClient(); err == nil {
+		mtStatus = "up"
 		conn.Close()
 	}
 
