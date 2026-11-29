@@ -192,8 +192,22 @@ func setupRouter() *gin.Engine {
 		c.Header("X-XSS-Protection", "1; mode=block")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 		c.Header("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
-		// CSP: frame-ancestors 'none' menggantikan X-Frame-Options (lebih modern)
-		c.Header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
+		// CSP ketat: explicit per-directive, tidak ada 'unsafe-inline' di script-src
+		// Vite production build tidak menghasilkan inline script sehingga 'self' cukup
+		csp := strings.Join([]string{
+			"default-src 'self'",
+			"script-src 'self'",
+			"style-src 'self' 'unsafe-inline'",
+			"img-src 'self' data: blob: https://basemaps.cartocdn.com https://tile.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org",
+			"connect-src 'self' https://nominatim.openstreetmap.org https://basemaps.cartocdn.com",
+			"font-src 'self' data:",
+			"worker-src blob:",
+			"frame-src 'none'",
+			"frame-ancestors 'none'",
+			"object-src 'none'",
+			"base-uri 'self'",
+		}, "; ")
+		c.Header("Content-Security-Policy", csp)
 		// HSTS dengan preload sesuai saran observatory
 		c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
 		// Cross-Origin headers sesuai saran Mozilla HTTP Observatory

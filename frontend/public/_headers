@@ -4,7 +4,7 @@
   X-XSS-Protection: 1; mode=block
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
-  Content-Security-Policy: default-src 'self' 'unsafe-inline' https: data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://basemaps.cartocdn.com https://tile.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org https://basemaps.cartocdn.com; font-src 'self' data:; worker-src blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self';
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
