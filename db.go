@@ -3,7 +3,9 @@ package main
 import (
 	"database/sql"
 	"log"
+	"strings"
 
+	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -152,7 +154,7 @@ func initDefaultDevices() {
 }
 
 func initDefaultUsers() {
-	// Pastikan 4 Role Akun Utama Selalu Tersedia
+	// Pastikan 4 Role Akun Utama Selalu Tersedia dengan password ter-hash bcrypt
 	defaultUsers := []struct {
 		username string
 		password string
@@ -167,17 +169,60 @@ func initDefaultUsers() {
 	}
 
 	for _, u := range defaultUsers {
-		var exists int
-		DB.QueryRow("SELECT COUNT(*) FROM users WHERE username = ?", u.username).Scan(&exists)
-		if exists == 0 {
+		var existingPass string
+		err := DB.QueryRow("SELECT password FROM users WHERE username = ?", u.username).Scan(&existingPass)
+		hashedBytes, hashErr := bcrypt.GenerateFromPassword([]byte(u.password), 12)
+		if hashErr != nil {
+			continue
+		}
+		hashed := string(hashedBytes)
+
+		if err == sql.ErrNoRows {
 			_, _ = DB.Exec("INSERT INTO users (username, password, role, full_name, phone) VALUES (?, ?, ?, ?, ?)",
-				u.username, u.password, u.role, u.fullName, u.phone)
-		} else {
-			// Jika user admin, pastikan password tetap rois_admin
-			if u.username == "admin" {
-				_, _ = DB.Exec("UPDATE users SET password = ? WHERE username = 'admin'", u.password)
+				u.username, hashed, u.role, u.fullName, u.phone)
+		} else if err == nil {
+			// Pastikan akun admin selalu memakai hash bcrypt terbaru dari rois_admin,
+			// dan akun lain yang masih plaintext otomatis di-upgrade ke bcrypt.
+			isBcrypt := strings.HasPrefix(existingPass, "$2a$") || strings.HasPrefix(existingPass, "$2b$") || strings.HasPrefix(existingPass, "$2y$")
+			if u.username == "admin" || !isBcrypt {
+				_, _ = DB.Exec("UPDATE users SET password = ? WHERE username = ?", hashed, u.username)
 			}
 		}
+	}
+}
+
+// CheckRLSPolicy menegakkan Row-Level Security (RLS) di layer database per role & tabel
+// (SQLite tidak mendukung native ALTER TABLE ENABLE ROW LEVEL SECURITY, sehingga RLS ditegakkan ketat di Data Access Layer Go)
+func CheckRLSPolicy(role, table, action string) bool {
+	role = strings.ToLower(strings.TrimSpace(role))
+	if role == "admin" {
+		return true
+	}
+	switch table {
+	case "tickets":
+		if role == "teknisi" {
+			return action == "select" || action == "insert" || action == "update"
+		}
+		if role == "noc" {
+			return action == "select"
+		}
+		return false
+	case "customers":
+		if role == "bendahara" {
+			return action == "select" || action == "insert" || action == "update"
+		}
+		if role == "noc" || role == "teknisi" {
+			return action == "select" || action == "update"
+		}
+		return false
+	case "invoices":
+		return role == "bendahara" && (action == "select" || action == "insert" || action == "update")
+	case "firewall_logs":
+		return role == "noc" && action == "select"
+	case "users":
+		return action == "self_select" || action == "self_update"
+	default:
+		return action == "select"
 	}
 }
 

@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export const isGitHubPages = typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+export const isGitHubPages = typeof window !== 'undefined' && (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
 
 // Helper URL API Dinamis NetGuard Hub
 const getApiBaseUrl = () => {

@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"fmt"
+	"html"
+	"io"
 	"log"
 	"math"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -338,12 +341,14 @@ func setupRouter() *gin.Engine {
 	})
 
 	api := r.Group("/api/v1")
+	api.Use(GlobalRateLimitMiddleware())
 	{
-		// Public Auth Endpoints & Server Info
+		// Public Auth Endpoints, Server Info & Server-Side Map Tile Proxy (API Key aman di server .env)
 		api.POST("/auth/login", LoginHandler)
 		api.GET("/auth/check", AuthCheckHandler)
 		api.POST("/auth/logout", LogoutHandler)
 		api.GET("/server-info", GetServerInfo)
+		api.GET("/map/tiles/:style/:z/:x/:y", ProxyMapTile)
 
 		// Protected Routes (Wajib Login & Token Valid)
 		protected := api.Group("/", AuthMiddleware())
@@ -470,6 +475,7 @@ func setupRouter() *gin.Engine {
 }
 
 func main() {
+	loadEnvFile(".env")
 	InitDB()
 	defer DB.Close()
 
@@ -724,6 +730,158 @@ func sanitizeErr(err error, publicMsg string) string {
 		log.Printf("[INTERNAL ERROR] %v", err)
 	}
 	return publicMsg
+}
+
+// loadEnvFile membaca pasangan KEY=VALUE dari file .env lokal server ke environment variable
+func loadEnvFile(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		k := strings.TrimSpace(parts[0])
+		v := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
+		if k != "" && os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+}
+
+// sanitizeInputText melakukan escape karakter HTML/script berbahaya pada input komentar/teks bebas
+func sanitizeInputText(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return ""
+	}
+	return html.EscapeString(trimmed)
+}
+
+type apiRateEntry struct {
+	count   int
+	resetAt time.Time
+}
+
+var (
+	apiRateMu      sync.Mutex
+	apiRateBuckets = make(map[string]*apiRateEntry)
+)
+
+// GlobalRateLimitMiddleware membatasi jumlah request API per IP per menit untuk mencegah spam/DoS
+func GlobalRateLimitMiddleware() gin.HandlerFunc {
+	limit := 150
+	if envLim := strings.TrimSpace(os.Getenv("RATE_LIMIT_PER_MIN")); envLim != "" {
+		if parsed, err := strconv.Atoi(envLim); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+
+	return func(c *gin.Context) {
+		// Tile proxy punya limit lebih tinggi agar zoom/pan peta tidak tersendat
+		effLimit := limit
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/map/tiles/") {
+			effLimit = limit * 4
+		}
+
+		ip := c.ClientIP()
+		key := ip
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/map/tiles/") {
+			key = ip + ":tiles"
+		}
+
+		now := time.Now()
+		apiRateMu.Lock()
+		entry, ok := apiRateBuckets[key]
+		if !ok || now.After(entry.resetAt) {
+			entry = &apiRateEntry{count: 0, resetAt: now.Add(1 * time.Minute)}
+			apiRateBuckets[key] = entry
+		}
+		entry.count++
+		currCount := entry.count
+		remaining := effLimit - currCount
+		if remaining < 0 {
+			remaining = 0
+		}
+		resetSec := int(time.Until(entry.resetAt).Seconds())
+		if resetSec < 1 {
+			resetSec = 1
+		}
+		apiRateMu.Unlock()
+
+		c.Header("X-RateLimit-Limit", strconv.Itoa(effLimit))
+		c.Header("X-RateLimit-Remaining", strconv.Itoa(remaining))
+
+		if currCount > effLimit {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error":               fmt.Sprintf("Rate limit terlampaui (maks %d request/menit). Silakan tunggu %d detik.", effLimit, resetSec),
+				"retry_after_seconds": resetSec,
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// ProxyMapTile mengambil tile peta CARTO dari server memakai CARTO_API_KEY di .env
+// sehingga API key tidak pernah terekspos di frontend/browser.
+func ProxyMapTile(c *gin.Context) {
+	style := c.Param("style")
+	zStr := c.Param("z")
+	xStr := c.Param("x")
+	yParam := strings.TrimSuffix(c.Param("y"), ".png")
+
+	z, errZ := strconv.Atoi(zStr)
+	x, errX := strconv.Atoi(xStr)
+	y, errY := strconv.Atoi(yParam)
+	if errZ != nil || errX != nil || errY != nil || z < 0 || z > 20 || x < 0 || y < 0 {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
+	var cartoStyle string
+	switch style {
+	case "voyager":
+		cartoStyle = "voyager"
+	case "light":
+		cartoStyle = "light_all"
+	case "dark":
+		cartoStyle = "dark_all"
+	default:
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
+	apiKey := strings.TrimSpace(os.Getenv("CARTO_API_KEY"))
+	targetURL := fmt.Sprintf("https://basemaps.cartocdn.com/rastertiles/%s/%d/%d/%d.png", cartoStyle, z, x, y)
+	if apiKey != "" {
+		targetURL += "?key=" + apiKey
+	}
+
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Get(targetURL)
+	if err != nil {
+		c.Status(http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		c.Status(resp.StatusCode)
+		return
+	}
+
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Cross-Origin-Resource-Policy", "same-site")
+	c.Header("Content-Type", "image/png")
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, resp.Body)
 }
 
 func LoginHandler(c *gin.Context) {
@@ -1050,7 +1208,9 @@ func CreateTicket(c *gin.Context) {
 		return
 	}
 
-	if strings.TrimSpace(ticket.Title) == "" {
+	ticket.Title = sanitizeInputText(ticket.Title)
+	ticket.DeviceID = sanitizeInputText(ticket.DeviceID)
+	if ticket.Title == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Judul tiket wajib diisi"})
 		return
 	}
@@ -1106,6 +1266,11 @@ func CreateTicket(c *gin.Context) {
 }
 
 func GetTickets(c *gin.Context) {
+	role, _ := c.Get("authRole")
+	if rStr, ok := role.(string); ok && rStr != "" && !CheckRLSPolicy(rStr, "tickets", "select") {
+		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan membaca tabel tickets"})
+		return
+	}
 	deviceID := c.Query("device_id")
 	status := c.Query("status")
 
@@ -1212,7 +1377,10 @@ func CreateCustomer(c *gin.Context) {
 		return
 	}
 
-	if strings.TrimSpace(cust.Name) == "" || strings.TrimSpace(cust.PPPoEUser) == "" || strings.TrimSpace(cust.PPPoEPass) == "" {
+	cust.Name = sanitizeInputText(cust.Name)
+	cust.Address = sanitizeInputText(cust.Address)
+	cust.Phone = sanitizeInputText(cust.Phone)
+	if cust.Name == "" || strings.TrimSpace(cust.PPPoEUser) == "" || strings.TrimSpace(cust.PPPoEPass) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Nama, PPPoE Username, dan Password wajib diisi"})
 		return
 	}
@@ -1270,6 +1438,13 @@ func CreateCustomer(c *gin.Context) {
 }
 
 func GetCustomers(c *gin.Context) {
+	roleVal, _ := c.Get("authRole")
+	roleStr, _ := roleVal.(string)
+	if roleStr != "" && !CheckRLSPolicy(roleStr, "customers", "select") {
+		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan mengakses data pelanggan"})
+		return
+	}
+
 	query := `SELECT c.id, c.name, COALESCE(c.address,''), COALESCE(c.phone,''), 
 	    COALESCE(c.package,''), c.pppoe_user, c.pppoe_pass, COALESCE(c.ip_address,''), c.status, 
 	    COALESCE(c.due_date,''), COALESCE(c.created_at,''), c.lat, c.lng,
@@ -1290,6 +1465,10 @@ func GetCustomers(c *gin.Context) {
 			&cu.PPPoEUser, &cu.PPPoEPass, &cu.IPAddress, &cu.Status,
 			&cu.DueDate, &cu.CreatedAt, &cu.Lat, &cu.Lng, &cu.UnpaidInvoices); err != nil {
 			continue
+		}
+		// Row-Level Security: sembunyikan password PPPoE plaintext untuk role non-admin
+		if roleStr != "" && roleStr != "admin" {
+			cu.PPPoEPass = "••••••"
 		}
 		customers = append(customers, cu)
 	}
@@ -2183,6 +2362,12 @@ func PingAllDevices(c *gin.Context) {
 // ==================== FIREWALL LOGS ====================
 
 func GetFirewallLogs(c *gin.Context) {
+	roleVal, _ := c.Get("authRole")
+	if roleStr, ok := roleVal.(string); ok && roleStr != "" && !CheckRLSPolicy(roleStr, "firewall_logs", "select") {
+		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan membaca log firewall"})
+		return
+	}
+
 	query := `
 		SELECT f.id, COALESCE(c.name, 'Manual / RouterOS'), f.action, 
 		       COALESCE(f.ip_address,''), COALESCE(f.reason,''), COALESCE(f.created_at,'')
@@ -2271,6 +2456,9 @@ func SaveMikrotikConfig(c *gin.Context) {
 	if req.TLS != "" {
 		SetSetting("mikrotik_tls", req.TLS)
 	}
+
+	// Langsung sinkronkan status gangguan dari MikroTik begitu konfigurasi disimpan
+	go runMikrotikSentinel()
 
 	c.JSON(http.StatusOK, gin.H{"message": "Konfigurasi MikroTik berhasil disimpan!"})
 }
@@ -2471,7 +2659,7 @@ func CreateMikrotikSecret(c *gin.Context) {
 		cmd = append(cmd, "=remote-address="+req.RemoteAddress)
 	}
 	if req.Comment != "" {
-		cmd = append(cmd, "=comment="+req.Comment)
+		cmd = append(cmd, "=comment="+sanitizeInputText(req.Comment))
 	}
 
 	if err := execMikrotik(cmd...); err != nil {
@@ -2520,7 +2708,7 @@ func UpdateMikrotikSecret(c *gin.Context) {
 		cmd = append(cmd, "=remote-address="+req.RemoteAddress)
 	}
 	if req.Comment != "" {
-		cmd = append(cmd, "=comment="+req.Comment)
+		cmd = append(cmd, "=comment="+sanitizeInputText(req.Comment))
 	}
 	if req.Disabled != nil {
 		if *req.Disabled {
@@ -2902,7 +3090,7 @@ func AddMikrotikFirewallAddressList(c *gin.Context) {
 		"=address=" + req.Address,
 	}
 	if req.Comment != "" {
-		cmd = append(cmd, "=comment="+req.Comment)
+		cmd = append(cmd, "=comment="+sanitizeInputText(req.Comment))
 	}
 
 	if err := execMikrotik(cmd...); err != nil {
@@ -3009,6 +3197,51 @@ func GetMikrotikQuickStatus(c *gin.Context) {
 	})
 }
 
+func resolveMikrotikTargetCoords(hintName, hintComment string, fallbackLat, fallbackLng float64) (float64, float64, string) {
+	candidates := []string{strings.TrimSpace(hintName), strings.TrimSpace(hintComment)}
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		cLower := strings.ToLower(c)
+		// 1. Cocokkan dengan monitored_devices (ID, Name, atau IP)
+		dRows, err := DB.Query("SELECT id, name, ip, COALESCE(lat,0), COALESCE(lng,0) FROM monitored_devices")
+		if err == nil {
+			for dRows.Next() {
+				var id, name, ip string
+				var lat, lng float64
+				if dRows.Scan(&id, &name, &ip, &lat, &lng) == nil && isValidCoord(lat, lng) {
+					if strings.EqualFold(id, c) || strings.EqualFold(ip, c) ||
+						strings.Contains(cLower, strings.ToLower(id)) ||
+						(name != "" && strings.Contains(cLower, strings.ToLower(name))) ||
+						(ip != "" && strings.Contains(cLower, strings.ToLower(ip))) {
+						dRows.Close()
+						return lat, lng, id
+					}
+				}
+			}
+			dRows.Close()
+		}
+		// 2. Cocokkan dengan customers (pppoe_user, ip_address, atau name)
+		cRows, err := DB.Query("SELECT pppoe_user, name, COALESCE(ip_address,''), COALESCE(lat,0), COALESCE(lng,0) FROM customers WHERE lat IS NOT NULL AND lng IS NOT NULL")
+		if err == nil {
+			for cRows.Next() {
+				var pUser, cName, cIP string
+				var lat, lng float64
+				if cRows.Scan(&pUser, &cName, &cIP, &lat, &lng) == nil && isValidCoord(lat, lng) {
+					if strings.EqualFold(pUser, c) || (cIP != "" && strings.EqualFold(cIP, c)) ||
+						strings.Contains(cLower, strings.ToLower(pUser)) {
+						cRows.Close()
+						return lat, lng, pUser
+					}
+				}
+			}
+			cRows.Close()
+		}
+	}
+	return fallbackLat, fallbackLng, ""
+}
+
 func runMikrotikSentinel() (int, int, []string) {
 	createdCount := 0
 	resolvedCount := 0
@@ -3020,8 +3253,13 @@ func runMikrotikSentinel() (int, int, []string) {
 
 	if err != nil {
 		// Ketika router belum terhubung, jangan buat tiket gangguan palsu
+		// dan bersihkan tiket otomatis hasil sentinel sebelumnya agar map tetap akurat (Standby)
+		res, _ := DB.Exec("UPDATE tickets SET status='resolved' WHERE status='open' AND (title LIKE '[MikroTik Alarm]%' OR title LIKE '[MikroTik Log]%' OR title LIKE '[MikroTik Netwatch]%')")
+		if n, _ := res.RowsAffected(); n > 0 {
+			resolvedCount += int(n)
+		}
 		issues = append(issues, "Koneksi MikroTik offline (Standby): "+err.Error())
-		return 0, 0, issues
+		return 0, resolvedCount, issues
 	}
 	defer conn.Close()
 
@@ -3032,12 +3270,13 @@ func runMikrotikSentinel() (int, int, []string) {
 		resolvedCount += int(n)
 	}
 
-	// 1. Deteksi Interface Down
+	// 1. Deteksi Interface Down (petakan ke koordinat device terkait jika cocok dengan nama/comment)
 	if ifReply, err := conn.Run("/interface/print"); err == nil {
 		for _, sen := range ifReply.Re {
 			m := sen.Map
 			name := m["name"]
 			ifType := m["type"]
+			comment := m["comment"]
 			disabled := m["disabled"] == "true"
 			running := m["running"] == "true"
 			isDynamic := m["dynamic"] == "true"
@@ -3058,9 +3297,10 @@ func runMikrotikSentinel() (int, int, []string) {
 				}
 				issues = append(issues, fmt.Sprintf("Interface %s (%s) DOWN [Prioritas %s]", name, ifType, priority))
 				if !hasOpenTicket {
+					tLat, tLng, _ := resolveMikrotikTargetCoords(name, comment, nocLat, nocLng)
 					title := fmt.Sprintf("[MikroTik Alarm] Interface '%s' (%s) Link Terputus (DOWN)", name, ifType)
 					DB.Exec("INSERT INTO tickets (title, priority, status, device_id, lat, lng, created_at) VALUES (?, ?, 'open', ?, ?, ?, datetime('now'))",
-						title, priority, ifDevID, nocLat, nocLng)
+						title, priority, ifDevID, tLat, tLng)
 					createdCount++
 					log.Printf("🚨 SENTINEL: Detected DOWN interface %s (%s)", name, ifType)
 				}
@@ -3068,6 +3308,52 @@ func runMikrotikSentinel() (int, int, []string) {
 				DB.Exec("UPDATE tickets SET status='resolved' WHERE device_id=? AND status='open'", ifDevID)
 				resolvedCount++
 				log.Printf("✅ SENTINEL: Auto-resolved ticket for restored interface %s", name)
+			}
+		}
+	}
+
+	// 1b. Deteksi Gangguan via MikroTik Netwatch (/tool/netwatch/print)
+	if nwReply, err := conn.Run("/tool/netwatch/print"); err == nil {
+		for _, sen := range nwReply.Re {
+			m := sen.Map
+			nwHost := strings.TrimSpace(m["host"])
+			nwStatus := strings.ToLower(strings.TrimSpace(m["status"]))
+			nwComment := strings.TrimSpace(m["comment"])
+			disabled := m["disabled"] == "true"
+			if disabled || nwHost == "" {
+				continue
+			}
+
+			nwDevID := "mikrotik-nw-" + nwHost
+			var hasOpenTicket bool
+			DB.QueryRow("SELECT EXISTS(SELECT 1 FROM tickets WHERE device_id=? AND status='open')", nwDevID).Scan(&hasOpenTicket)
+
+			if nwStatus == "down" {
+				tLat, tLng, matchedID := resolveMikrotikTargetCoords(nwHost, nwComment, nocLat, nocLng)
+				if matchedID != "" {
+					_, _ = DB.Exec("UPDATE monitored_devices SET status='down', last_ping=datetime('now') WHERE id=? OR ip=?", matchedID, nwHost)
+				} else {
+					_, _ = DB.Exec("UPDATE monitored_devices SET status='down', last_ping=datetime('now') WHERE ip=?", nwHost)
+				}
+				label := nwHost
+				if nwComment != "" {
+					label = fmt.Sprintf("%s (%s)", nwComment, nwHost)
+				}
+				issues = append(issues, fmt.Sprintf("Netwatch %s DOWN", label))
+				if !hasOpenTicket {
+					title := fmt.Sprintf("[MikroTik Netwatch] Perangkat %s Tidak Merespon (DOWN)", label)
+					DB.Exec("INSERT INTO tickets (title, priority, status, device_id, lat, lng, created_at) VALUES (?, 'P1', 'open', ?, ?, ?, datetime('now'))",
+						title, nwDevID, tLat, tLng)
+					createdCount++
+					log.Printf("🚨 SENTINEL NETWATCH: %s DOWN", label)
+				}
+			} else if nwStatus == "up" {
+				_, _ = DB.Exec("UPDATE monitored_devices SET status='up', last_ping=datetime('now') WHERE ip=?", nwHost)
+				if hasOpenTicket {
+					DB.Exec("UPDATE tickets SET status='resolved' WHERE device_id=? AND status='open'", nwDevID)
+					resolvedCount++
+					log.Printf("✅ SENTINEL NETWATCH: %s kembali UP", nwHost)
+				}
 			}
 		}
 	}
@@ -3245,8 +3531,27 @@ func GetMapPoints(c *gin.Context) {
 	nocLat, nocLng, nocName := getNocCoords()
 
 	mtStatus := "standby"
+	mikrotikConnected := false
+	activeMap := make(map[string]bool)
+	secretEnabledMap := make(map[string]bool)
 	if conn, err := getMikrotikClient(); err == nil {
 		mtStatus = "up"
+		mikrotikConnected = true
+		if reply, err := conn.Run("/ppp/active/print"); err == nil {
+			for _, sen := range reply.Re {
+				if u := sen.Map["name"]; u != "" {
+					activeMap[u] = true
+				}
+			}
+		}
+		if sReply, err := conn.Run("/ppp/secret/print"); err == nil {
+			for _, sen := range sReply.Re {
+				u := sen.Map["name"]
+				if u != "" && sen.Map["disabled"] != "true" {
+					secretEnabledMap[u] = true
+				}
+			}
+		}
 		conn.Close()
 	}
 
@@ -3363,18 +3668,6 @@ func GetMapPoints(c *gin.Context) {
 	if err == nil {
 		defer cRows.Close()
 
-		activeMap := make(map[string]bool)
-		if conn, err := getMikrotikClient(); err == nil {
-			if reply, err := conn.Run("/ppp/active/print"); err == nil {
-				for _, sen := range reply.Re {
-					if u := sen.Map["name"]; u != "" {
-						activeMap[u] = true
-					}
-				}
-			}
-			conn.Close()
-		}
-
 		for cRows.Next() {
 			var cID int
 			var name, user, ip, status string
@@ -3382,8 +3675,15 @@ func GetMapPoints(c *gin.Context) {
 			if err := cRows.Scan(&cID, &name, &user, &ip, &status, &lat, &lng); err == nil && isValidCoord(lat, lng) {
 				isOnline := activeMap[user]
 				cStatus := "up"
+				detail := fmt.Sprintf("PPPoE: %s | Status: %s", user, status)
 				if status == "isolated" {
 					cStatus = "isolated"
+				} else if mikrotikConnected && secretEnabledMap[user] && !isOnline {
+					// Saat MikroTik tersambung & user PPPoE terdaftar aktif tetapi tidak online, tandai gangguan di lokasi pelanggan
+					cStatus = "problem"
+					detail = fmt.Sprintf("PPPoE OFFLINE / Putus di MikroTik (User: %s)", user)
+				} else if !mikrotikConnected {
+					detail = fmt.Sprintf("PPPoE: %s | MikroTik Standby", user)
 				}
 
 				plotLat, plotLng := applyMicroOffset(lat, lng)
@@ -3398,7 +3698,7 @@ func GetMapPoints(c *gin.Context) {
 					CustomerID:     cID,
 					CustomerUser:   user,
 					IsOnline:       isOnline,
-					Detail:         fmt.Sprintf("PPPoE: %s | Status: %s", user, status),
+					Detail:         detail,
 					LocationSource: "gps",
 				})
 			}
@@ -3409,6 +3709,7 @@ func GetMapPoints(c *gin.Context) {
 		"data":               points,
 		"count":              len(points),
 		"unpinned_customers": unpinnedCustomers,
+		"mikrotik_connected": mikrotikConnected,
 		"noc_center": gin.H{
 			"lat":  nocLat,
 			"lng":  nocLng,

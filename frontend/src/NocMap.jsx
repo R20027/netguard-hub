@@ -25,80 +25,38 @@ import {
 import { API } from './api';
 import HelpTip from './HelpTip';
 
-// Demo Fallback Points presisi di Sanggrahan, Curahkalong, Bangsalsari, Jember (Kanca Kopi / Lapangan Sanggrahan)
-const DEMO_POINTS_JEMBER = [
-  {
-    id: 'node-mikrotik-core',
-    title: 'PT Satelit Global Media (Sanggrahan Curahkalong)',
-    type: 'router',
-    status: 'up',
-    lat: -8.130588,
-    lng: 113.540639,
-    ip: '192.168.88.1',
-    detail: 'Pusat Gateway & PPPoE Concentrator (Kanca Kopi / Sanggrahan)',
-    location_source: 'noc_router',
-  },
-  {
-    id: 'dev-SW-BGS-01',
-    device_id: 'SW-BGS-01',
-    title: 'Switch Lapangan Sanggrahan',
-    type: 'device',
-    status: 'up',
-    lat: -8.1298,
-    lng: 113.5408,
-    ip: '192.168.88.2',
-    detail: 'Node Distribusi Lapangan Sepak Bola Sanggrahan',
-    location_source: 'gps',
-  },
-  {
-    id: 'dev-ODP-BGS-01',
-    device_id: 'ODP-BGS-01',
-    title: 'ODP Curahkalong Krajan',
-    type: 'device',
-    status: 'up',
-    lat: -8.1285,
-    lng: 113.5406,
-    ip: '192.168.88.3',
-    detail: 'ODP Distribusi Area Toko Sembako B. Risal',
-    location_source: 'gps',
-  },
-  {
-    id: 'dev-SRV-SGM-01',
-    device_id: 'SRV-SGM-01',
-    title: 'Server PT Satelit Global Media',
-    type: 'device',
-    status: 'up',
-    lat: -8.130588,
-    lng: 113.540639,
-    ip: '192.168.88.10',
-    detail: 'Server NOC Sanggrahan Curahkalong Bangsalsari',
-    location_source: 'gps',
-  },
-  {
-    id: 'cust-1',
-    customer_id: 1,
-    title: 'Pelanggan: Budi Santoso (10Mbps)',
-    type: 'customer',
-    status: 'active',
-    is_online: true,
-    lat: -8.1312,
-    lng: 113.5409,
-    ip: '10.10.10.15',
-    detail: 'PPPoE Active: budi_net • Sanggrahan Curahkalong',
-    location_source: 'customer',
-  },
-];
+// Hitung jarak Haversine dalam meter antara 2 titik koordinat
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
-// CARTO Basemaps API Key dari akun pengguna (5,000,000 req/bulan)
-const CARTO_API_KEY = 'cb1_53qp_1_c5d2b45df593899aadd6df50';
+// Escape HTML untuk mencegah XSS pada popup Leaflet
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-// Konfigurasi Lapisan Peta (Tile Layer) yang stabil dan anti-hilang saat di-zoom
+// Konfigurasi Lapisan Peta (Tile Layer) — API key dipindahkan ke proxy backend (/api/v1/map/tiles)
+const isStaticOnlyHost = typeof window !== 'undefined' && (window.location.hostname.endsWith('.github.io') || window.location.hostname.endsWith('.netlify.app'));
 const MAP_STYLES = {
   voyager: {
     id: 'voyager',
     name: '🗺️ Voyager',
     shortName: 'Voyager',
-    url: `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${CARTO_API_KEY}`,
+    url: isStaticOnlyHost
+      ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+      : `${API}/map/tiles/voyager/{z}/{x}/{y}.png`,
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     maxNativeZoom: 18,
     maxZoom: 19,
@@ -128,7 +86,9 @@ const MAP_STYLES = {
     id: 'light',
     name: '☀️ Terang',
     shortName: 'Terang',
-    url: `https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=${CARTO_API_KEY}`,
+    url: isStaticOnlyHost
+      ? 'https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png'
+      : `${API}/map/tiles/light/{z}/{x}/{y}.png`,
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     maxNativeZoom: 18,
     maxZoom: 19,
@@ -138,7 +98,9 @@ const MAP_STYLES = {
     id: 'dark',
     name: '🌙 Dark NOC',
     shortName: 'Dark',
-    url: `https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=${CARTO_API_KEY}`,
+    url: isStaticOnlyHost
+      ? 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png'
+      : `${API}/map/tiles/dark/{z}/{x}/{y}.png`,
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     maxNativeZoom: 18,
     maxZoom: 19,
@@ -157,11 +119,17 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
   const watchIdRef = useRef(null);
 
   // Live User GPS Location (Google Maps Style Blue Dot)
-  const [userLocation, setUserLocation] = useState(null); // { lat, lng, accuracy, addressName, village, subdistrict, city }
+  const [userLocation, setUserLocation] = useState(null); // { lat, lng, accuracy, addressName, village, subdistrict, city, source, updatedAt }
   const [locatingUser, setLocatingUser] = useState(false);
+  const [gpsError, setGpsError] = useState(null);
+  const [backendOffline, setBackendOffline] = useState(false);
+  const [mapMtConnected, setMapMtConnected] = useState(null);
   const [locationNotice, setLocationNotice] = useState(null);
   const userMarkerRef = useRef(null);
   const userCircleRef = useRef(null);
+  const bestLocationRef = useRef(null);
+  const lastGeocodedRef = useRef({ lat: 0, lng: 0, accuracy: Infinity, at: 0 });
+  const prevMtConnectedRef = useRef(null);
 
   const [points, setPoints] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -318,46 +286,61 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    const accuBadge =
-      accuracy <= 10 ? '🛰️ Satelit Presisi ±' + Math.round(accuracy) + 'm' :
-      accuracy <= 25 ? '🟢 GPS Akurat ±' + Math.round(accuracy) + 'm' :
-      accuracy <= 100 ? '🟡 GPS Cukup ±' + Math.round(accuracy) + 'm' :
-      '🔴 Wi-Fi/Network Estimasi ±' + Math.round(accuracy) + 'm (Gunakan HP!)';
-    const accuColor =
-      accuracy <= 25 ? '#10b981' : accuracy <= 100 ? '#f59e0b' : '#f43f5e';
+    const isManual = addrInfo?.source === 'manual';
+    const isDesktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const accuBadge = isManual
+      ? '📌 Terkalibrasi Manual di Perangkat Ini (±5m)'
+      : accuracy <= 10
+        ? '🛰️ Satelit Presisi ±' + Math.round(accuracy) + 'm'
+        : accuracy <= 25
+          ? '🟢 GPS Akurat ±' + Math.round(accuracy) + 'm'
+          : accuracy <= 100
+            ? '🟡 GPS Cukup ±' + Math.round(accuracy) + 'm'
+            : isDesktop
+              ? '💻 Estimasi Wi-Fi Laptop ±' + Math.round(accuracy) + 'm (Bisa dikoreksi)'
+              : '🔴 Wi-Fi/Seluler Estimasi ±' + Math.round(accuracy) + 'm (Tunggu GPS lock)';
+    const accuColor = isManual || accuracy <= 25 ? '#10b981' : accuracy <= 100 ? '#f59e0b' : '#f43f5e';
 
     const popupHtml = `
-      <div style="font-family: sans-serif; min-width: 220px; color: #0f172a; padding: 2px;">
-        <div style="display: flex; items-center: center; gap: 6px; margin-bottom: 4px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px;">
-          <strong style="color: #0284c7; font-size: 13px;">📍 Posisi Anda Saat Ini</strong>
+      <div style="font-family: sans-serif; min-width: 230px; color: #0f172a; padding: 2px;">
+        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px;">
+          <strong style="color: #0284c7; font-size: 13px;">📍 Posisi Perangkat Anda</strong>
         </div>
-        <div style="font-size: 11px; font-weight: bold; color: #1e293b; margin: 4px 0;">${addrInfo.addressName}</div>
+        <div style="font-size: 11px; font-weight: bold; color: #1e293b; margin: 4px 0;">${escapeHtml(addrInfo.addressName || `${lat.toFixed(5)}, ${lng.toFixed(5)}`)}</div>
         <div style="font-size: 10px; color: ${accuColor}; font-weight: bold; margin-top: 2px; padding: 3px 6px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;">
-          ${accuBadge}
+          ${escapeHtml(accuBadge)}
         </div>
         <div style="font-size: 10px; color: #64748b; margin-top: 4px; font-family: monospace;">
           ${lat.toFixed(6)}, ${lng.toFixed(6)}
         </div>
-        <div style="margin-top: 8px; display: flex; gap: 4px;">
-          <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noreferrer" style="font-size: 10px; color: #0284c7; text-decoration: underline;">
-            🧭 Buka di Google Maps
+        <div style="margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap;">
+          <button id="btn-pin-self-pos" style="background: #0284c7; color: white; border: none; padding: 5px 8px; border-radius: 6px; font-size: 10px; font-weight: 600; cursor: pointer;">
+            📌 Koreksi Posisi Saya
+          </button>
+          ${isManual ? `
+          <button id="btn-reset-self-gps" style="background: #0f172a; color: #38bdf8; border: 1px solid #334155; padding: 5px 8px; border-radius: 6px; font-size: 10px; font-weight: 600; cursor: pointer;">
+            🛰️ Reset ke GPS Live
+          </button>` : ''}
+          <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noreferrer" style="font-size: 10px; color: #0284c7; text-decoration: underline; align-self: center;">
+            🧭 Google Maps
           </a>
         </div>
       </div>
     `;
 
     // Update / Buat Accuracy Halo Circle — warna berubah sesuai presisi GPS
-    const isSatelitAccurate = accuracy <= 15;
-    const isGoodAccuracy = accuracy <= 50;
+    const effectiveAcc = isManual ? 5 : accuracy;
+    const isSatelitAccurate = effectiveAcc <= 15;
+    const isGoodAccuracy = effectiveAcc <= 50;
     const circleColor = isSatelitAccurate ? '#10b981' : isGoodAccuracy ? '#0284c7' : '#f59e0b';
     const circleFill = isSatelitAccurate ? '#34d399' : isGoodAccuracy ? '#38bdf8' : '#fbbf24';
     if (userCircleRef.current) {
       userCircleRef.current.setLatLng([lat, lng]);
-      userCircleRef.current.setRadius(Math.max(accuracy, 10));
+      userCircleRef.current.setRadius(Math.max(effectiveAcc, 8));
       userCircleRef.current.setStyle({ color: circleColor, fillColor: circleFill });
     } else {
       userCircleRef.current = L.circle([lat, lng], {
-        radius: Math.max(accuracy, 10),
+        radius: Math.max(effectiveAcc, 8),
         color: circleColor,
         fillColor: circleFill,
         fillOpacity: 0.15,
@@ -375,21 +358,107 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
         zIndexOffset: 2000,
       }).addTo(map);
       marker.bindPopup(popupHtml);
+      marker.on('popupopen', () => {
+        const pinBtn = document.getElementById('btn-pin-self-pos');
+        if (pinBtn) {
+          pinBtn.onclick = () => {
+            marker.closePopup();
+            setPinMode({ targetType: 'self', targetId: 'self', label: 'Posisi Perangkat Saya (HP/Laptop)' });
+          };
+        }
+        const resetBtn = document.getElementById('btn-reset-self-gps');
+        if (resetBtn) {
+          resetBtn.onclick = () => {
+            localStorage.removeItem('netguard_manual_self_pos');
+            bestLocationRef.current = null;
+            marker.closePopup();
+            detectUserLocation(true, true);
+          };
+        }
+      });
       userMarkerRef.current = marker;
     }
   };
 
-  // Deteksi Live GPS Pengguna (Browser / HP Geolocation Real-time Satelit)
-  const detectUserLocation = (autoFly = false) => {
+  // Deteksi Live GPS Pengguna (Browser / HP Geolocation Real-time Satelit + Quality Gate)
+  const detectUserLocation = (autoFly = false, ignoreSavedManual = false) => {
+    // 0. Cek kalibrasi manual tersimpan di perangkat ini (sangat membantu untuk laptop / HTTP LAN)
+    if (!ignoreSavedManual) {
+      try {
+        const savedRaw = localStorage.getItem('netguard_manual_self_pos');
+        if (savedRaw) {
+          const saved = JSON.parse(savedRaw);
+          if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
+            const locData = {
+              lat: saved.lat,
+              lng: saved.lng,
+              accuracy: 5,
+              addressName: saved.addressName || `${saved.lat.toFixed(5)}, ${saved.lng.toFixed(5)}`,
+              source: 'manual',
+              updatedAt: Date.now(),
+            };
+            setUserLocation(locData);
+            setGpsError(null);
+            updateUserMarkerOnMap(saved.lat, saved.lng, 5, locData);
+            if (autoFly && mapInstanceRef.current) {
+              mapInstanceRef.current.flyTo([saved.lat, saved.lng], 17, { duration: 1.0 });
+            }
+            return;
+          }
+        }
+      } catch {
+        // abaikan error parse localStorage
+      }
+    }
+
     if (!navigator.geolocation) {
-      alert('Browser atau perangkat ini tidak mendukung fitur Geolocation GPS.');
+      setGpsError('Browser atau perangkat ini tidak mendukung fitur Geolocation GPS.');
       return;
     }
     setLocatingUser(true);
 
-    const applyLocation = async (pos) => {
+    const processCoordinate = async (pos, shouldFly) => {
+      // Jika user sudah menyimpan posisi manual perangkat ini, jangan timpa otomatis
+      if (!ignoreSavedManual && localStorage.getItem('netguard_manual_self_pos')) {
+        setLocatingUser(false);
+        return;
+      }
+
       const { latitude, longitude, accuracy } = pos.coords;
-      const geo = await reverseGeocode(latitude, longitude);
+      const now = Date.now();
+      const prev = bestLocationRef.current;
+
+      // Quality Gate: cegah sinyal Wi-Fi/Cell-tower buram menimpa sinyal satelit GPS yang sudah akurat
+      if (prev) {
+        const ageMs = now - prev.updatedAt;
+        const movedMeters = haversineMeters(prev.lat, prev.lng, latitude, longitude);
+        const muchWorseAccuracy = accuracy > Math.max(60, prev.accuracy * 2.5);
+        if (muchWorseAccuracy && ageMs < 90000 && movedMeters < accuracy) {
+          setLocatingUser(false);
+          return;
+        }
+      }
+
+      // Cek apakah perlu reverseGeocode ulang (pertama kali, pindah > 40m, atau akurasi membaik drastis)
+      const lastGeo = lastGeocodedRef.current;
+      const movedSinceGeo = lastGeo.at ? haversineMeters(lastGeo.lat, lastGeo.lng, latitude, longitude) : Infinity;
+      const needGeocode =
+        !lastGeo.at ||
+        (movedSinceGeo > 40 && now - lastGeo.at > 8000) ||
+        (accuracy < lastGeo.accuracy * 0.5 && now - lastGeo.at > 5000);
+
+      let geo = {
+        addressName: prev?.addressName || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+        village: prev?.village || '',
+        subdistrict: prev?.subdistrict || '',
+        city: prev?.city || '',
+      };
+
+      if (needGeocode) {
+        lastGeocodedRef.current = { lat: latitude, lng: longitude, accuracy, at: now };
+        geo = await reverseGeocode(latitude, longitude);
+      }
+
       const locData = {
         lat: latitude,
         lng: longitude,
@@ -398,15 +467,19 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
         village: geo.village,
         subdistrict: geo.subdistrict,
         city: geo.city,
+        source: 'gps',
+        updatedAt: now,
       };
+      bestLocationRef.current = locData;
       setUserLocation(locData);
+      setGpsError(null);
       updateUserMarkerOnMap(latitude, longitude, accuracy, locData);
 
-      if (autoFly && mapInstanceRef.current) {
-        mapInstanceRef.current.flyTo([latitude, longitude], 17, { duration: 1.0 });
+      if (shouldFly && mapInstanceRef.current) {
+        const zoomTarget = accuracy <= 30 ? 17 : accuracy <= 150 ? 16 : 15;
+        mapInstanceRef.current.flyTo([latitude, longitude], zoomTarget, { duration: 1.0 });
       }
 
-      // Jika router NOC saat ini masih default Jakarta, sarankan pindah ke posisi pengguna (misal Jember)
       if (Math.abs(nocCenter.lat - (-6.1754)) < 0.05 && Math.abs(nocCenter.lng - 106.8272) < 0.05) {
         setLocationNotice({
           lat: latitude,
@@ -419,14 +492,16 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
 
     // 1. Kunci posisi satelit presisi (maximumAge: 0 untuk mencegah cache lama yang tidak akurat)
     navigator.geolocation.getCurrentPosition(
-      applyLocation,
+      (pos) => processCoordinate(pos, autoFly),
       (err) => {
         setLocatingUser(false);
-        console.warn('GPS reading info:', err.message);
+        const isInsecureHttp = window.isSecureContext === false;
+        const msg = isInsecureHttp
+          ? 'Browser memblokir GPS otomatis karena akses lewat HTTP LAN (non-HTTPS). Gunakan tombol "Pin Posisi Saya" untuk menentukan titik perangkat Anda.'
+          : `GPS belum aktif atau ditolak (${err.message}). Aktifkan Lokasi Presisi di HP atau klik "Pin Posisi Saya".`;
+        setGpsError(msg);
         if (autoFly) {
-          alert(
-            `GPS belum aktif atau ditolak (${err.message}).\n\nTips Akurasi:\n1. Di HP: Pastikan menu Lokasi/GPS aktif dan browser diizinkan mengakses "Lokasi Presisi / Tepat".\n2. Di Laptop: Laptop tidak memiliki chip GPS satelit sehingga lokasi didasarkan pada jaringan Wi-Fi ISP. Gunakan HP untuk akurasi hingga beberapa meter!`
-          );
+          alert(msg);
         }
       },
       { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }
@@ -435,22 +510,7 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     // 2. Aktifkan pelacakan satelit kontinyu (watchPosition) agar titik terus mengunci semakin akurat saat HP digerakkan
     if (!watchIdRef.current) {
       watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
-          const { latitude, longitude, accuracy } = pos.coords;
-          setUserLocation((prev) => {
-            const locData = {
-              lat: latitude,
-              lng: longitude,
-              accuracy,
-              addressName: prev?.addressName || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
-              village: prev?.village || '',
-              subdistrict: prev?.subdistrict || '',
-              city: prev?.city || '',
-            };
-            updateUserMarkerOnMap(latitude, longitude, accuracy, locData);
-            return locData;
-          });
-        },
+        (pos) => processCoordinate(pos, false),
         null,
         { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
       );
@@ -545,20 +605,23 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     alert('✅ Peta berhasil disinkronkan presisi ke PT Satelit Global Media (Sanggrahan, Curahkalong, Bangsalsari)!');
   };
 
-  // Muat seluruh data peta + device + pelanggan + tiket
+  // Muat seluruh data peta + device + pelanggan + tiket langsung dari backend (tanpa data demo palsu)
   const loadMapPoints = async () => {
     try {
       const [resMap, resDev, resCust, resTick] = await Promise.all([
-        axios.get(`${API}/map/points`).catch(() => ({ data: { data: DEMO_POINTS_JEMBER, noc_center: { lat: -8.130588, lng: 113.540639, name: 'PT Satelit Global Media (Sanggrahan Curahkalong)' } } })),
+        axios.get(`${API}/map/points`),
         axios.get(`${API}/devices`).catch(() => ({ data: { data: [] } })),
         axios.get(`${API}/customers`).catch(() => ({ data: { data: [] } })),
         axios.get(`${API}/tickets?status=open`).catch(() => ({ data: { data: [] } })),
       ]);
 
-      const rawPts = resMap.data?.data || [];
-      const pts = rawPts.length > 0 ? rawPts : DEMO_POINTS_JEMBER;
+      setBackendOffline(false);
+      const pts = resMap.data?.data || [];
       setPoints(pts);
       setUnpinnedCustomers(resMap.data?.unpinned_customers || 0);
+      if (typeof resMap.data?.mikrotik_connected === 'boolean') {
+        setMapMtConnected(resMap.data.mikrotik_connected);
+      }
       setDevices(resDev.data?.data || []);
       setCustomers(resCust.data?.data || []);
       setTickets(resTick.data?.data || []);
@@ -570,14 +633,10 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
         mapInstanceRef.current.setView([center.lat, center.lng], 16);
       }
     } catch (err) {
-      console.warn('Gagal ambil titik map backend, memuat titik akurat Sanggrahan Curahkalong:', err);
-      setPoints(DEMO_POINTS_JEMBER);
-      const defaultCenter = { lat: -8.130588, lng: 113.540639, name: 'PT Satelit Global Media (Sanggrahan Curahkalong)' };
-      setNocCenter(defaultCenter);
-      if (!hasCenteredInitiallyRef.current && mapInstanceRef.current) {
-        hasCenteredInitiallyRef.current = true;
-        mapInstanceRef.current.setView([defaultCenter.lat, defaultCenter.lng], 16);
-      }
+      console.warn('Backend map belum terjangkau:', err?.message);
+      setBackendOffline(true);
+      setMapMtConnected(false);
+      setPoints([]);
     } finally {
       setLoading(false);
     }
@@ -672,7 +731,24 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     if (!mode) return;
 
     try {
-      if (mode.targetType === 'noc') {
+      if (mode.targetType === 'self') {
+        const geo = await reverseGeocode(lat, lng);
+        const manualLoc = {
+          lat,
+          lng,
+          accuracy: 5,
+          addressName: geo.addressName,
+          source: 'manual',
+          updatedAt: Date.now(),
+        };
+        localStorage.setItem('netguard_manual_self_pos', JSON.stringify(manualLoc));
+        setUserLocation(manualLoc);
+        setGpsError(null);
+        updateUserMarkerOnMap(lat, lng, 5, manualLoc);
+        setPinMode(null);
+        alert(`✅ Posisi perangkat Anda berhasil dikalibrasi akurat ke (${lat.toFixed(6)}, ${lng.toFixed(6)})!`);
+        return;
+      } else if (mode.targetType === 'noc') {
         await axios.put(`${API}/map/noc-location`, { lat, lng });
       } else if (mode.targetType === 'device') {
         await axios.patch(`${API}/devices/${encodeURIComponent(mode.targetId)}`, { lat, lng });
@@ -856,6 +932,18 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Otomatis sinkronkan peta begitu status koneksi MikroTik berubah (Standby <-> Terhubung)
+  useEffect(() => {
+    const curr = mtStatus?.connected;
+    if (typeof curr === 'boolean' && prevMtConnectedRef.current !== null && prevMtConnectedRef.current !== curr) {
+      loadMapPoints();
+    }
+    if (typeof curr === 'boolean') {
+      prevMtConnectedRef.current = curr;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mtStatus?.connected]);
+
   // Update Layer Tile ketika tema map diganti (tetap tajam & anti-hilang saat zoom)
   useEffect(() => {
     if (!mapInstanceRef.current) return;
@@ -963,18 +1051,26 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
 
       const popupDiv = document.createElement('div');
       popupDiv.className = 'p-1 font-sans';
+      const safeTitle = escapeHtml(p.title);
+      const safePriority = escapeHtml(p.priority);
+      const safeDetail = escapeHtml(p.detail || '-');
+      const safeIP = escapeHtml(p.ip);
+      const safeStatus = escapeHtml(p.status);
+      const safeLocBadge = escapeHtml(locBadge);
+      const safeId = escapeHtml(p.id);
+      const safeTicketId = escapeHtml(tID);
       popupDiv.innerHTML = `
         <div style="min-width: 240px; color: #0f172a; font-family: sans-serif;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px;">
-            <strong style="font-size: 13px; color: ${p.status === 'problem' ? '#e11d48' : '#0284c7'};">${p.title}</strong>
-            ${p.priority ? `<span style="background: #e11d48; color: #fff; padding: 2px 6px; border-radius: 9999px; font-weight: bold; font-size: 10px;">${p.priority}</span>` : ''}
+            <strong style="font-size: 13px; color: ${p.status === 'problem' ? '#e11d48' : '#0284c7'};">${safeTitle}</strong>
+            ${p.priority ? `<span style="background: #e11d48; color: #fff; padding: 2px 6px; border-radius: 9999px; font-weight: bold; font-size: 10px;">${safePriority}</span>` : ''}
           </div>
-          <p style="font-size: 11px; color: #334155; margin: 4px 0;">${p.detail || '-'}</p>
-          ${p.ip ? `<div style="font-size: 11px; font-family: monospace; color: #0369a1; margin: 2px 0;">IP: ${p.ip}</div>` : ''}
-          <div style="font-size: 10px; color: #475569; margin-top: 4px;">${locBadge}</div>
+          <p style="font-size: 11px; color: #334155; margin: 4px 0;">${safeDetail}</p>
+          ${p.ip ? `<div style="font-size: 11px; font-family: monospace; color: #0369a1; margin: 2px 0;">IP: ${safeIP}</div>` : ''}
+          <div style="font-size: 10px; color: #475569; margin-top: 4px;">${safeLocBadge}</div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 10px; color: #64748b;">
             <span>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span>
-            <span style="font-weight: bold; color: ${p.status === 'problem' || p.status === 'isolated' ? '#e11d48' : '#059669'}; text-transform: uppercase;">${p.status}</span>
+            <span style="font-weight: bold; color: ${p.status === 'problem' || p.status === 'isolated' ? '#e11d48' : '#059669'}; text-transform: uppercase;">${safeStatus}</span>
           </div>
           <div style="margin-top: 4px;">
             <a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noreferrer" style="display: inline-block; font-size: 10px; color: #0284c7; text-decoration: underline;">
@@ -983,14 +1079,14 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
           </div>
           <div style="display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap;">
             ${tID ? `
-              <button id="btn-resolve-${tID}" style="flex: 1; background: #2563eb; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;">
-                ✓ Selesai #${tID}
+              <button id="btn-resolve-${safeTicketId}" style="flex: 1; background: #2563eb; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;">
+                ✓ Selesai #${safeTicketId}
               </button>
             ` : ''}
-            <button id="btn-cal-${p.id}" style="flex: 1; background: #059669; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Tarik dan kalibrasikan titik ini tepat ke posisi GPS HP/Laptop Anda saat ini">
+            <button id="btn-cal-${safeId}" style="flex: 1; background: #059669; color: white; border: none; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Tarik dan kalibrasikan titik ini tepat ke posisi GPS HP/Laptop Anda saat ini">
               🎯 Geser ke GPS HP
             </button>
-            <button id="btn-move-${p.id}" style="background: #0f172a; color: #38bdf8; border: 1px solid #334155; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Klik lokasi baru langsung di peta">
+            <button id="btn-move-${safeId}" style="background: #0f172a; color: #38bdf8; border: 1px solid #334155; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;" title="Klik lokasi baru langsung di peta">
               📌 Pin
             </button>
           </div>
@@ -1107,9 +1203,11 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
           </span>
           {userLocation && (() => {
             const acc = userLocation.accuracy;
-            const isGreen = acc <= 25;
-            const isYellow = acc <= 100;
-            const label = acc <= 10 ? `🛰️ Satelit ±${Math.round(acc)}m` :
+            const isManual = userLocation.source === 'manual';
+            const isGreen = isManual || acc <= 25;
+            const isYellow = !isManual && acc <= 100;
+            const label = isManual ? `📌 Posisi Terkalibrasi` :
+                          acc <= 10 ? `🛰️ Satelit ±${Math.round(acc)}m` :
                           acc <= 25 ? `🟢 GPS ±${Math.round(acc)}m` :
                           acc <= 100 ? `🟡 GPS ±${Math.round(acc)}m` :
                           `🔴 Wi-Fi ±${Math.round(acc)}m`;
@@ -1118,18 +1216,21 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
                         'text-rose-300 bg-rose-950/60 border-rose-800/60';
             return (
               <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${cls} cursor-pointer`}
-                title={`Koordinat GPS: ${userLocation.lat.toFixed(6)}, ${userLocation.lng.toFixed(6)}\nAlamat: ${userLocation.addressName}`}
+                title={`Koordinat: ${userLocation.lat.toFixed(6)}, ${userLocation.lng.toFixed(6)}\nAlamat: ${userLocation.addressName}\nKlik untuk fokus ke posisi Anda`}
                 onClick={() => detectUserLocation(true)}>
                 {label}
               </span>
             );
           })()}
-          {mtStatus && (
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${mtStatus.connected ? 'text-emerald-300 bg-emerald-950/60 border-emerald-800' : 'text-slate-400 bg-slate-900/60 border-slate-800'}`}
-              title={mtStatus.connected ? `MikroTik ${mtStatus.identity || ''} terhubung — trouble marker aktif dari MikroTik` : 'MikroTik tidak terhubung — tidak ada trouble marker palsu'}>
-              {mtStatus.connected ? `📡 MikroTik ✓` : `📡 MikroTik Standby`}
-            </span>
-          )}
+          {(() => {
+            const isConnected = mapMtConnected !== null ? mapMtConnected : Boolean(mtStatus?.connected);
+            return (
+              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${isConnected ? 'text-emerald-300 bg-emerald-950/60 border-emerald-800' : 'text-slate-400 bg-slate-900/60 border-slate-800'}`}
+                title={isConnected ? `MikroTik ${mtStatus?.identity || ''} terhubung — trouble marker & status pelanggan sinkron otomatis` : 'MikroTik belum terhubung — tidak ada trouble marker palsu'}>
+                {isConnected ? `📡 MikroTik ✓` : `📡 MikroTik Standby`}
+              </span>
+            );
+          })()}
         </div>
 
         {/* Quick Actions */}
@@ -1178,17 +1279,44 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
         </div>
       </div>
 
-      {/* BANNER MIKROTIK STATUS */}
-      {mtStatus && !mtStatus.connected && problemPoints.length === 0 && (
-        <div className="bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-slate-400">
-          <span className="text-slate-500 text-base">📡</span>
-          <span><strong className="text-slate-300">MikroTik Standby</strong> — Trouble marker hanya muncul saat MikroTik terhubung & terdeteksi gangguan nyata.</span>
+      {/* BANNER MIKROTIK & GPS STATUS */}
+      {backendOffline && (
+        <div className="bg-amber-950/60 border border-amber-700/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-200">
+          <span>⚠️ <strong>Server Backend Belum Terhubung</strong> — Peta tidak menampilkan data gangguan palsu. Sambungkan ke server lokal LAN agar data live muncul.</span>
         </div>
       )}
-      {mtStatus && mtStatus.connected && (
-        <div className="bg-emerald-950/60 border border-emerald-800/60 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-emerald-300">
-          <span className="text-emerald-400 text-base animate-pulse">📡</span>
-          <span><strong>MikroTik Terhubung</strong> — {mtStatus.identity || 'RouterOS'} aktif, trouble marker & lokasi gangguan sinkron otomatis setiap 8 detik.</span>
+      {!backendOffline && (() => {
+        const isConnected = mapMtConnected !== null ? mapMtConnected : Boolean(mtStatus?.connected);
+        if (!isConnected) {
+          return (
+            <div className="bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-slate-300">
+              <span className="text-slate-400 text-base">📡</span>
+              <span><strong>MikroTik Standby</strong> — Belum tersambung ke RouterOS. Tidak ada gangguan palsu; saat MikroTik disambungkan, gangguan interface, Netwatch, dan PPPoE putus otomatis muncul di peta.</span>
+            </div>
+          );
+        }
+        return (
+          <div className="bg-emerald-950/60 border border-emerald-800/60 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-emerald-300">
+            <span className="text-emerald-400 text-base animate-pulse">📡</span>
+            <span><strong>MikroTik Terhubung</strong> — {mtStatus?.identity || 'RouterOS'} aktif, trouble marker (Interface, Netwatch, PPPoE putus) sinkron otomatis setiap 8 detik.</span>
+          </div>
+        );
+      })()}
+
+      {(gpsError || (userLocation && userLocation.source !== 'manual' && userLocation.accuracy > 100)) && (
+        <div className="bg-slate-900/90 border border-amber-700/60 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+          <span>
+            {gpsError
+              ? `📍 ${gpsError}`
+              : `📍 Akurasi perangkat saat ini ±${Math.round(userLocation.accuracy)}m (estimasi Wi-Fi/seluler). Jika posisi di peta meleset, klik tombol di kanan untuk pin titik asli perangkat Anda.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPinMode({ targetType: 'self', targetId: 'self', label: 'Posisi Perangkat Saya (HP/Laptop)' })}
+            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] shrink-0"
+          >
+            📌 Pin Posisi Saya
+          </button>
         </div>
       )}
 

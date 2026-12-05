@@ -10,8 +10,14 @@ bin/
 dist/
 
 # SQLite databases & temp files
+*.db
 *.db-shm
 *.db-wal
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -31,8 +37,3 @@ frontend/.vite-temp/
 Thumbs.db
 .vscode/
 .idea/
-
-*.db
-.env
-*.db
-.env
