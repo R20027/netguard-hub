@@ -52,6 +52,7 @@ function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [currentUser, setCurrentUser] = useState('admin');
+  const [authRole, setAuthRole] = useState(() => localStorage.getItem('guardhub_auth_role') || localStorage.getItem('guardhub_role') || 'admin');
   const [userRole, setUserRole] = useState(() => localStorage.getItem('guardhub_role') || 'admin');
   const [userFullName, setUserFullName] = useState(() => localStorage.getItem('guardhub_fullname') || 'Administrator');
 
@@ -136,9 +137,11 @@ function App() {
           const r = res.data.role || 'admin';
           const fn = res.data.full_name || u;
           setCurrentUser(u);
+          setAuthRole(r);
           setUserRole(r);
           setUserFullName(fn);
           localStorage.setItem('guardhub_user', u);
+          localStorage.setItem('guardhub_auth_role', r);
           localStorage.setItem('guardhub_role', r);
           localStorage.setItem('guardhub_fullname', fn);
           loadAll();
@@ -178,6 +181,7 @@ function App() {
     }
     localStorage.removeItem('guardhub_token');
     localStorage.removeItem('guardhub_user');
+    localStorage.removeItem('guardhub_auth_role');
     localStorage.removeItem('guardhub_role');
     localStorage.removeItem('guardhub_fullname');
     delete axios.defaults.headers.common['Authorization'];
@@ -347,6 +351,10 @@ function App() {
   };
 
   const handleRoleChange = (newRole) => {
+    if (authRole !== 'admin') {
+      showToast(`Akses dikunci! Akun ${authRole.toUpperCase()} tidak diizinkan berpindah ke role lain.`, 'warning');
+      return;
+    }
     setUserRole(newRole);
     localStorage.setItem('guardhub_role', newRole);
     const roleNames = {
@@ -373,10 +381,14 @@ function App() {
     return (
       <Login
         onLoginSuccess={(u, r, fn) => {
+          const finalRole = r || 'admin';
           setIsAuthenticated(true);
           setCurrentUser(u);
-          setUserRole(r || 'admin');
+          setAuthRole(finalRole);
+          setUserRole(finalRole);
           setUserFullName(fn || u);
+          localStorage.setItem('guardhub_auth_role', finalRole);
+          localStorage.setItem('guardhub_role', finalRole);
           loadAll();
         }}
       />
@@ -465,34 +477,44 @@ function App() {
           </div>
         </div>
 
-        {/* ROLE PILIH DI DALAM (PROMINENT SEGMENTED CONTROL) */}
+        {/* ROLE BAR: Hanya Admin yang boleh simulasi pindah role; akun NOC/Teknisi/Bendahara terkunci ke rolenya sendiri */}
         <div className="border-t border-slate-800/80 bg-slate-950/70 px-3 sm:px-6 py-1.5">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
-                Pilih Role:
-              </span>
-              <div className="inline-flex bg-slate-900 p-0.5 rounded-xl border border-slate-800/90 gap-0.5 w-full sm:w-auto">
-                {ROLES.map((r) => {
-                  const active = userRole === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      onClick={() => handleRoleChange(r.id)}
-                      className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 btn-interactive ${
-                        active
-                          ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30 scale-[1.02] ring-1 ring-cyan-400/40'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                      }`}
-                      title={`${r.label}: ${r.desc}`}
-                    >
-                      <span className="text-xs transition-transform duration-200">{r.icon}</span>
-                      <span>{r.label}</span>
-                    </button>
-                  );
-                })}
+            {authRole === 'admin' ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
+                  Pilih Role:
+                </span>
+                <div className="inline-flex bg-slate-900 p-0.5 rounded-xl border border-slate-800/90 gap-0.5 w-full sm:w-auto">
+                  {ROLES.map((r) => {
+                    const active = userRole === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        onClick={() => handleRoleChange(r.id)}
+                        className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 btn-interactive ${
+                          active
+                            ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30 scale-[1.02] ring-1 ring-cyan-400/40'
+                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                        }`}
+                        title={`${r.label}: ${r.desc}`}
+                      >
+                        <span className="text-xs transition-transform duration-200">{r.icon}</span>
+                        <span>{r.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                <span>🔒</span>
+                <span>Mode Terkunci: {ROLES.find((r) => r.id === userRole)?.label || userRole.toUpperCase()}</span>
+                <span className="text-[11px] font-normal text-slate-400 hidden sm:inline">
+                  ({ROLES.find((r) => r.id === userRole)?.desc})
+                </span>
+              </div>
+            )}
 
             {/* Role Info badge */}
             <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-slate-400">
@@ -500,7 +522,7 @@ function App() {
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
               </span>
-              <span>Aktif: <strong className="text-cyan-300 font-bold uppercase">{userRole}</strong> ({ROLES.find(r => r.id === userRole)?.desc})</span>
+              <span>Akun: <strong className="text-cyan-300 font-bold uppercase">{currentUser}</strong> &bull; Role: <strong className="text-cyan-300 font-bold uppercase">{userRole}</strong></span>
             </div>
           </div>
         </div>
@@ -575,16 +597,20 @@ function App() {
         </div>
       </section>
 
-      {/* MAIN VIEW CONTENT (WITH SMOOTH FLUID TRANSITION ON TAB/ROLE CHANGE) */}
+      {/* MAIN VIEW CONTENT (HANYA MERENDER TAB YANG SESUAI ROLE PENGGUNA) */}
       <main key={`${tab}-${userRole}`} className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-6 flex-1 animate-fade-in-up">
-        {tab === 'tickets' && <Tickets onSwitchTab={handleSwitchTab} mtStatus={mtStatus} isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} mtStatus={mtStatus} />}
-        {tab === 'customers' && <Customers onSwitchTab={handleSwitchTab} isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'invoices' && <Invoices isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'finance' && <FinanceReport isLargeText={isLargeText} />}
-        {tab === 'firewall' && <FirewallLogs isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'mikrotik' && <Mikrotik onConnectedChange={loadAll} isLargeText={isLargeText} userRole={userRole} />}
-        {tab === 'users' && <UserManagement isLargeText={isLargeText} />}
+        {tabs.some((t) => t.id === tab) && (
+          <>
+            {tab === 'tickets' && <Tickets onSwitchTab={handleSwitchTab} mtStatus={mtStatus} isLargeText={isLargeText} userRole={userRole} />}
+            {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} mtStatus={mtStatus} />}
+            {tab === 'customers' && <Customers onSwitchTab={handleSwitchTab} isLargeText={isLargeText} userRole={userRole} />}
+            {tab === 'invoices' && <Invoices isLargeText={isLargeText} userRole={userRole} />}
+            {tab === 'finance' && <FinanceReport isLargeText={isLargeText} />}
+            {tab === 'firewall' && <FirewallLogs isLargeText={isLargeText} userRole={userRole} />}
+            {tab === 'mikrotik' && <Mikrotik onConnectedChange={loadAll} isLargeText={isLargeText} userRole={userRole} />}
+            {tab === 'users' && <UserManagement isLargeText={isLargeText} />}
+          </>
+        )}
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
