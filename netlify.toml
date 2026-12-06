@@ -2,13 +2,13 @@
 # Docs: https://docs.netlify.com/configure-builds/file-based-configuration/
 
 [build]
-  # Perintah build frontend
-  command = "cd frontend && npm install && npm run build"
+  # Perintah build frontend (deterministik dengan npm ci)
+  command = "cd frontend && npm ci && npm run build"
   # Folder output yang akan di-serve Netlify
   publish = "frontend/dist"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
 
 # Redirect: SPA routing — semua path non-file diarahkan ke index.html
 [[redirects]]
@@ -16,18 +16,29 @@
   to   = "/index.html"
   status = 200
 
-# Custom HTTP Headers — ini yang membedakan Netlify vs GitHub Pages
-# Netlify BENAR-BENAR mengirim ini sebagai HTTP response header
+# Custom HTTP Headers — Netlify mengirim ini sebagai HTTP response header asli
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options       = "nosniff"
     X-Frame-Options              = "DENY"
-    X-XSS-Protection             = "1; mode=block"
+    X-XSS-Protection             = "0"
     Referrer-Policy              = "strict-origin-when-cross-origin"
     Permissions-Policy           = "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
     Strict-Transport-Security    = "max-age=31536000; includeSubDomains; preload"
     Cross-Origin-Opener-Policy   = "same-origin"
-    Cross-Origin-Embedder-Policy = "require-corp"
+    Cross-Origin-Embedder-Policy = "credentialless"
     Cross-Origin-Resource-Policy = "same-site"
-    Content-Security-Policy      = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://basemaps.cartocdn.com https://tile.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org https://basemaps.cartocdn.com; font-src 'self' data:; worker-src blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
+    Content-Security-Policy      = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://basemaps.cartocdn.com https://tile.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org https://basemaps.cartocdn.com; font-src 'self' data:; worker-src blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests;"
+
+# Cache panjang untuk aset bundle Vite (memiliki content hash)
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# Jangan cache index.html agar pengguna selalu mendapat versi terbaru
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"

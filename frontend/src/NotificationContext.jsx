@@ -27,7 +27,7 @@ export function NotificationProvider({ children }) {
       inferredType = 'warning';
       cleanMsg = cleanMsg.replace(/^⚠️\s*/, '');
     } else if (cleanMsg.startsWith('🔒') || cleanMsg.startsWith('⚡') || cleanMsg.startsWith('📡') || cleanMsg.startsWith('🔄')) {
-      cleanMsg = cleanMsg.replace(/^[🔒⚡📡🔄]\s*/, '');
+      cleanMsg = cleanMsg.replace(/^[🔒⚡📡🔄]\s*/u, '');
     }
 
     const toast = {

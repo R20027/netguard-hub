@@ -234,13 +234,14 @@ func setupRouter() *gin.Engine {
 			"frame-ancestors 'none'",
 			"object-src 'none'",
 			"base-uri 'self'",
+			"form-action 'self'",
 		}, "; ")
 		c.Header("Content-Security-Policy", csp)
 		// HSTS dengan preload sesuai saran observatory
 		c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
-		// Cross-Origin headers sesuai saran Mozilla HTTP Observatory
+		// Cross-Origin headers sesuai saran Mozilla HTTP Observatory (credentialless agar tile map eksternal tidak terblokir)
 		c.Header("Cross-Origin-Opener-Policy", "same-origin")
-		c.Header("Cross-Origin-Embedder-Policy", "require-corp")
+		c.Header("Cross-Origin-Embedder-Policy", "credentialless")
 		c.Header("Cross-Origin-Resource-Policy", "same-site")
 		// Sembunyikan identitas server
 		c.Header("Server", "NetGuard-Shield/2.0")
