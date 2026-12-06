@@ -1,8 +1,16 @@
 package main
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"io"
 	"log"
+	"os"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -90,6 +98,20 @@ func InitDBWithDSN(dsn string) {
 		phone TEXT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
+
+	CREATE TABLE IF NOT EXISTS sessions (
+		token TEXT PRIMARY KEY,
+		username TEXT NOT NULL,
+		role TEXT NOT NULL,
+		full_name TEXT NOT NULL,
+		expires_at DATETIME NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS waf_blacklist (
+		ip TEXT PRIMARY KEY,
+		strikes INTEGER DEFAULT 0,
+		banned_until DATETIME
+	);
 	`
 	if _, err := DB.Exec(query); err != nil {
 		log.Fatalf("Gagal bikin tabel: %v", err)
@@ -154,6 +176,14 @@ func initDefaultDevices() {
 }
 
 func initDefaultUsers() {
+	// Ambil credential awal dari environment (.env) bila tersedia
+	envOr := func(envKey, defVal string) string {
+		if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
+			return v
+		}
+		return defVal
+	}
+
 	// Pastikan 4 Role Akun Utama Selalu Tersedia dengan password ter-hash bcrypt
 	defaultUsers := []struct {
 		username string
@@ -162,10 +192,10 @@ func initDefaultUsers() {
 		fullName string
 		phone    string
 	}{
-		{"admin", "rois_admin", "admin", "Super Administrator (Rois)", "081234567890"},
-		{"noc", "noc_admin", "noc", "NOC Monitoring Specialist", "081234567891"},
-		{"teknisi", "teknisi_admin", "teknisi", "Teknisi Lapangan & PSB", "081234567892"},
-		{"bendahara", "bendahara_admin", "bendahara", "Bendahara & Billing Specialist", "081234567893"},
+		{"admin", envOr("ADMIN_PASS", "rois_admin"), "admin", "Super Administrator (Rois)", "081234567890"},
+		{"noc", envOr("NOC_PASS", "noc_admin"), "noc", "NOC Monitoring Specialist", "081234567891"},
+		{"teknisi", envOr("TEKNISI_PASS", "teknisi_admin"), "teknisi", "Teknisi Lapangan & PSB", "081234567892"},
+		{"bendahara", envOr("BENDAHARA_PASS", "bendahara_admin"), "bendahara", "Bendahara & Billing Specialist", "081234567893"},
 	}
 
 	for _, u := range defaultUsers {
@@ -246,4 +276,76 @@ func GetSetting(key, defValue string) string {
 func SetSetting(key, val string) error {
 	_, err := DB.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, val)
 	return err
+}
+
+// getAppAESKey mengembalikan kunci 32-byte untuk enkripsi AES-256-GCM at-rest.
+// Memprioritaskan APP_ENCRYPTION_KEY dari .env, atau membuat master key acak sekali per database.
+func getAppAESKey() []byte {
+	if envKey := strings.TrimSpace(os.Getenv("APP_ENCRYPTION_KEY")); envKey != "" {
+		if raw, err := hex.DecodeString(envKey); err == nil && len(raw) == 32 {
+			return raw
+		}
+		sum := sha256.Sum256([]byte(envKey))
+		return sum[:]
+	}
+
+	if DB != nil {
+		stored := GetSetting("app_master_key", "")
+		if raw, err := hex.DecodeString(stored); err == nil && len(raw) == 32 {
+			return raw
+		}
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err == nil {
+			_ = SetSetting("app_master_key", hex.EncodeToString(b))
+			return b
+		}
+	}
+	fallback := sha256.Sum256([]byte("netguard-local-fallback"))
+	return fallback[:]
+}
+
+// encryptSecret mengenkripsi secret (mikrotik_pass / pppoe_pass) dengan AES-256-GCM
+func encryptSecret(plain string) string {
+	if plain == "" || strings.HasPrefix(plain, "enc:v1:") {
+		return plain
+	}
+	block, err := aes.NewCipher(getAppAESKey())
+	if err != nil {
+		return plain
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return plain
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return plain
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(plain), nil)
+	return "enc:v1:" + base64.StdEncoding.EncodeToString(sealed)
+}
+
+// decryptSecret mendekripsi secret berawalan "enc:v1:", atau mengembalikan apa adanya untuk data lama
+func decryptSecret(stored string) string {
+	if stored == "" || !strings.HasPrefix(stored, "enc:v1:") {
+		return stored
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(stored, "enc:v1:"))
+	if err != nil {
+		return ""
+	}
+	block, err := aes.NewCipher(getAppAESKey())
+	if err != nil {
+		return ""
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil || len(raw) < gcm.NonceSize() {
+		return ""
+	}
+	nonce, ciphertext := raw[:gcm.NonceSize()], raw[gcm.NonceSize():]
+	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return ""
+	}
+	return string(plain)
 }

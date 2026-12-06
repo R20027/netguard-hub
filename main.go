@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,26 +140,39 @@ var maliciousUserAgents = []string{
 	"sqlmap", "nikto", "nuclei", "gobuster", "dirbuster", "dirb", "wpscan",
 	"masscan", "acunetix", "nessus", "havij", "zaproxy", "arachni", "openvas",
 	"burpcollaborator", "shodan", "censys", "whatweb", "hydra",
+	"nmap", "metasploit", "ffuf", "feroxbuster", "wfuzz", "commix", "zgrab",
 }
 
 // Pola path traversal & file sensitif yang sering di-probe oleh malware / bot
 var suspiciousPathFragments = []string{
-	"../", "..\\", "%2e%2e", ".env", "wp-config", "phpinfo", "/etc/passwd",
-	"/etc/shadow", "boot.ini", "eval-stdin", "shell.php", ".git/", "actuator/",
-	"setup.php", "adminer.php", "myadmin", "cgi-bin", "autodiscover",
+	"../", "..\\", "%2e%2e", ".env", "wp-config", "wp-login", "xmlrpc.php",
+	"phpinfo", "/etc/passwd", "/etc/shadow", "boot.ini", "win.ini", "/proc/self",
+	"eval-stdin", "shell.php", ".php", ".asp", ".aspx", ".jsp",
+	".git/", "/.ssh", "/.aws", "id_rsa", "/.htaccess", "/.htpasswd", "web.config",
+	"actuator/", "setup.php", "adminer", "myadmin", "cgi-bin", "autodiscover", ".sql",
 }
 
-// Pola injection di query string (SQLi, XSS, RCE)
+// Pola injection di query string (SQLi, XSS, RCE, malware payload)
 var maliciousQueryPatterns = []string{
-	"union select", "union all select", "select * from", "benchmark(",
-	"waitfor delay", "xp_cmdshell", "<script", "javascript:", "onerror=",
-	"onload=", ";rm ", ";cat ", "|sh", "|bash", "$(", "${",
+	"union select", "union all select", "select * from", "drop table", "benchmark(",
+	"waitfor delay", "sleep(", "pg_sleep(", "xp_cmdshell",
+	"<script", "javascript:", "onerror=", "onload=", "document.cookie", "alert(",
+	"eval(", "exec(", "base64_decode(", "system(", "passthru(",
+	";rm ", ";cat ", "|sh", "|bash", "$(", "${",
 }
 
 func (w *WAFShield) isBanned(ip string) (bool, int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	until, exists := w.bannedUntil[ip]
+	if !exists && DB != nil {
+		var dbUntil time.Time
+		if err := DB.QueryRow("SELECT banned_until FROM waf_blacklist WHERE ip = ? AND banned_until IS NOT NULL", ip).Scan(&dbUntil); err == nil {
+			until = dbUntil
+			exists = true
+			w.bannedUntil[ip] = dbUntil
+		}
+	}
 	if !exists {
 		return false, 0
 	}
@@ -168,6 +182,9 @@ func (w *WAFShield) isBanned(ip string) (bool, int) {
 	}
 	delete(w.bannedUntil, ip)
 	delete(w.badStrikes, ip)
+	if DB != nil {
+		_, _ = DB.Exec("DELETE FROM waf_blacklist WHERE ip = ?", ip)
+	}
 	return false, 0
 }
 
@@ -175,10 +192,18 @@ func (w *WAFShield) recordStrike(ip string) (bool, int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.badStrikes[ip]++
-	if w.badStrikes[ip] >= 3 {
+	strikes := w.badStrikes[ip]
+	if strikes >= 3 {
 		banTime := 15 * time.Minute
-		w.bannedUntil[ip] = time.Now().Add(banTime)
+		until := time.Now().Add(banTime)
+		w.bannedUntil[ip] = until
+		if DB != nil {
+			_, _ = DB.Exec("INSERT INTO waf_blacklist (ip, strikes, banned_until) VALUES (?, ?, ?) ON CONFLICT(ip) DO UPDATE SET strikes = excluded.strikes, banned_until = excluded.banned_until", ip, strikes, until)
+		}
 		return true, int(banTime.Seconds())
+	}
+	if DB != nil {
+		_, _ = DB.Exec("INSERT INTO waf_blacklist (ip, strikes, banned_until) VALUES (?, ?, NULL) ON CONFLICT(ip) DO UPDATE SET strikes = excluded.strikes", ip, strikes)
 	}
 	return false, 0
 }
@@ -244,8 +269,12 @@ func setupRouter() *gin.Engine {
 		}
 
 		ua := strings.ToLower(c.GetHeader("User-Agent"))
-		path := strings.ToLower(c.Request.URL.Path)
+		rawPath := strings.ToLower(c.Request.URL.Path)
+		decodedPath, _ := url.PathUnescape(rawPath)
+		decodedPath = strings.ToLower(decodedPath)
 		rawQuery := strings.ToLower(c.Request.URL.RawQuery)
+		decodedQuery, _ := url.QueryUnescape(rawQuery)
+		decodedQuery = strings.ToLower(decodedQuery)
 
 		// A. Deteksi User-Agent Attack Tools & Vulnerability Scanner
 		for _, tool := range maliciousUserAgents {
@@ -261,9 +290,9 @@ func setupRouter() *gin.Engine {
 			}
 		}
 
-		// B. Deteksi Path Traversal & Sensitive File Probes
+		// B. Deteksi Path Traversal & Sensitive File Probes (termasuk yang di-URL-encode)
 		for _, frag := range suspiciousPathFragments {
-			if strings.Contains(path, frag) {
+			if strings.Contains(rawPath, frag) || strings.Contains(decodedPath, frag) {
 				banned, sec := wafShield.recordStrike(clientIP)
 				log.Printf("🚨 [WAF SHIELD] Malicious Path Probe Terdeteksi! Pattern: %s | IP: %s | URL: %s", frag, clientIP, c.Request.URL.Path)
 				msg := "SECURITY ALERT: Percobaan eksploitasi path atau probe berkas sensitif diblokir."
@@ -275,9 +304,9 @@ func setupRouter() *gin.Engine {
 			}
 		}
 
-		// C. Deteksi SQL Injection, XSS, & Command Injection di Query String
+		// C. Deteksi SQL Injection, XSS, & Command Injection di Query String (mentah + URL-decoded)
 		for _, pat := range maliciousQueryPatterns {
-			if strings.Contains(rawQuery, pat) {
+			if strings.Contains(rawQuery, pat) || strings.Contains(decodedQuery, pat) {
 				banned, sec := wafShield.recordStrike(clientIP)
 				log.Printf("🚨 [WAF SHIELD] Malicious Query Payload Terdeteksi! Pattern: %s | IP: %s | Query: %s", pat, clientIP, rawQuery)
 				msg := "SECURITY ALERT: Payload injection berbahaya terdeteksi dan diblokir."
@@ -490,7 +519,31 @@ func main() {
 	// Tampilkan Info Akses Jaringan Lokal (LAN Only)
 	printLocalAccessInfo()
 
-	if err := r.Run(":8080"); err != nil {
+	// HTTP/HTTPS Server dengan Timeout Anti-Slowloris DDoS
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20, // 1 MB max header
+	}
+	certFile := strings.TrimSpace(os.Getenv("TLS_CERT_FILE"))
+	keyFile := strings.TrimSpace(os.Getenv("TLS_KEY_FILE"))
+	if certFile != "" && keyFile != "" {
+		if _, errCert := os.Stat(certFile); errCert == nil {
+			if _, errKey := os.Stat(keyFile); errKey == nil {
+				log.Printf("🔒 [HTTPS TLS AKTIF] Server berjalan aman di https://0.0.0.0:8080 (cert=%s)", certFile)
+				if err := srv.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+					log.Fatalf("Server HTTPS gagal dijalankan: %v", err)
+				}
+				return
+			}
+		}
+		log.Printf("⚠️ TLS_CERT_FILE/TLS_KEY_FILE diset tetapi file belum ditemukan, fallback ke HTTP lokal :8080")
+	}
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("Server gagal dijalankan: %v", err)
 	}
 }
@@ -689,6 +742,19 @@ func getValidSession(token string) (bool, UserSession) {
 	tokenMu.RLock()
 	sess, exists := activeSessions[token]
 	tokenMu.RUnlock()
+
+	if !exists && DB != nil {
+		var dbSess UserSession
+		if err := DB.QueryRow("SELECT username, role, full_name, expires_at FROM sessions WHERE token = ?", token).
+			Scan(&dbSess.Username, &dbSess.Role, &dbSess.FullName, &dbSess.ExpiresAt); err == nil {
+			sess = dbSess
+			exists = true
+			tokenMu.Lock()
+			activeSessions[token] = dbSess
+			tokenMu.Unlock()
+		}
+	}
+
 	if !exists {
 		return false, UserSession{}
 	}
@@ -696,6 +762,9 @@ func getValidSession(token string) (bool, UserSession) {
 		tokenMu.Lock()
 		delete(activeSessions, token)
 		tokenMu.Unlock()
+		if DB != nil {
+			_, _ = DB.Exec("DELETE FROM sessions WHERE token = ?", token)
+		}
 		return false, UserSession{}
 	}
 	return true, sess
@@ -1020,10 +1089,19 @@ func LoginHandler(c *gin.Context) {
 	tokenMu.Lock()
 	activeSessions[token] = sess
 	tokenMu.Unlock()
+	if DB != nil {
+		_, _ = DB.Exec("INSERT OR REPLACE INTO sessions (token, username, role, full_name, expires_at) VALUES (?, ?, ?, ?, ?)",
+			token, sess.Username, sess.Role, sess.FullName, sess.ExpiresAt)
+	}
 
-	// Set cookie: HttpOnly=true, Secure=false (HTTP LAN), SameSite=Lax untuk CSRF protection
-	c.SetCookie("guardhub_token", token, 86400, "/", "", false, true)
-	c.Header("Set-Cookie", fmt.Sprintf("guardhub_token=%s; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax", token))
+	// Set cookie: HttpOnly=true, SameSite=Lax, Secure otomatis saat HTTPS aktif
+	isHTTPS := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetCookie("guardhub_token", token, 86400, "/", "", isHTTPS, true)
+	cookieHeader := fmt.Sprintf("guardhub_token=%s; Max-Age=86400; Path=/; HttpOnly; SameSite=Lax", token)
+	if isHTTPS {
+		cookieHeader += "; Secure"
+	}
+	c.Header("Set-Cookie", cookieHeader)
 	c.JSON(http.StatusOK, gin.H{
 		"message":   "Login berhasil!",
 		"token":     token,
@@ -1058,9 +1136,17 @@ func LogoutHandler(c *gin.Context) {
 		tokenMu.Lock()
 		delete(activeSessions, token)
 		tokenMu.Unlock()
+		if DB != nil {
+			_, _ = DB.Exec("DELETE FROM sessions WHERE token = ?", token)
+		}
 	}
-	c.SetCookie("guardhub_token", "", -1, "/", "", false, true)
-	c.Header("Set-Cookie", "guardhub_token=; Max-Age=-1; Path=/; HttpOnly; SameSite=Lax")
+	isHTTPS := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetCookie("guardhub_token", "", -1, "/", "", isHTTPS, true)
+	cookieClear := "guardhub_token=; Max-Age=-1; Path=/; HttpOnly; SameSite=Lax"
+	if isHTTPS {
+		cookieClear += "; Secure"
+	}
+	c.Header("Set-Cookie", cookieClear)
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil logout"})
 }
 
@@ -1266,7 +1352,7 @@ func CreateTicket(c *gin.Context) {
 }
 
 func GetTickets(c *gin.Context) {
-	role, _ := c.Get("authRole")
+	role, _ := c.Get("user_role")
 	if rStr, ok := role.(string); ok && rStr != "" && !CheckRLSPolicy(rStr, "tickets", "select") {
 		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan membaca tabel tickets"})
 		return
@@ -1397,11 +1483,12 @@ func CreateCustomer(c *gin.Context) {
 		cust.Lng = nil
 	}
 
+	encPPPoEPass := encryptSecret(cust.PPPoEPass)
 	query := `INSERT INTO customers 
 	    (name, address, phone, package, pppoe_user, pppoe_pass, ip_address, status, due_date, lat, lng)
 	    VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
 	result, err := DB.Exec(query, cust.Name, cust.Address, cust.Phone, cust.Package,
-		cust.PPPoEUser, cust.PPPoEPass, cust.IPAddress, cust.DueDate, latArg, lngArg)
+		cust.PPPoEUser, encPPPoEPass, cust.IPAddress, cust.DueDate, latArg, lngArg)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal simpan data pelanggan"})
 		return
@@ -1438,7 +1525,7 @@ func CreateCustomer(c *gin.Context) {
 }
 
 func GetCustomers(c *gin.Context) {
-	roleVal, _ := c.Get("authRole")
+	roleVal, _ := c.Get("user_role")
 	roleStr, _ := roleVal.(string)
 	if roleStr != "" && !CheckRLSPolicy(roleStr, "customers", "select") {
 		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan mengakses data pelanggan"})
@@ -1469,6 +1556,8 @@ func GetCustomers(c *gin.Context) {
 		// Row-Level Security: sembunyikan password PPPoE plaintext untuk role non-admin
 		if roleStr != "" && roleStr != "admin" {
 			cu.PPPoEPass = "••••••"
+		} else {
+			cu.PPPoEPass = decryptSecret(cu.PPPoEPass)
 		}
 		customers = append(customers, cu)
 	}
@@ -1524,10 +1613,14 @@ func UpdateCustomer(c *gin.Context) {
 		lngArg = *req.Lng
 	}
 
+	req.Name = sanitizeInputText(req.Name)
+	req.Address = sanitizeInputText(req.Address)
+	req.Phone = sanitizeInputText(req.Phone)
+
 	_, err := DB.Exec(`UPDATE customers 
 		SET name=?, address=?, phone=?, package=?, pppoe_user=?, pppoe_pass=?, ip_address=?, due_date=?, lat=?, lng=?
 		WHERE id=?`,
-		req.Name, req.Address, req.Phone, req.Package, req.PPPoEUser, req.PPPoEPass, req.IPAddress, req.DueDate, latArg, lngArg, id)
+		req.Name, req.Address, req.Phone, req.Package, req.PPPoEUser, encryptSecret(req.PPPoEPass), req.IPAddress, req.DueDate, latArg, lngArg, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal update data pelanggan"})
 		return
@@ -1855,7 +1948,7 @@ func SyncCustomerToMikrotik(c *gin.Context) {
 	}
 	defer conn.Close()
 
-	if err := upsertPPPoESecret(conn, cu.PPPoEUser, cu.PPPoEPass, cu.Package, cu.IPAddress, cu.Name, cu.Status == "isolated"); err != nil {
+	if err := upsertPPPoESecret(conn, cu.PPPoEUser, decryptSecret(cu.PPPoEPass), cu.Package, cu.IPAddress, cu.Name, cu.Status == "isolated"); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal sinkronisasi ke MikroTik"})
 		return
 	}
@@ -2362,7 +2455,7 @@ func PingAllDevices(c *gin.Context) {
 // ==================== FIREWALL LOGS ====================
 
 func GetFirewallLogs(c *gin.Context) {
-	roleVal, _ := c.Get("authRole")
+	roleVal, _ := c.Get("user_role")
 	if roleStr, ok := roleVal.(string); ok && roleStr != "" && !CheckRLSPolicy(roleStr, "firewall_logs", "select") {
 		c.JSON(http.StatusForbidden, gin.H{"error": "RLS Policy: Role Anda tidak diizinkan membaca log firewall"})
 		return
@@ -2401,7 +2494,7 @@ func getMikrotikClient() (*routeros.Client, error) {
 	host := GetSetting("mikrotik_host", "192.168.88.1")
 	port := GetSetting("mikrotik_port", "8728")
 	user := GetSetting("mikrotik_user", "admin")
-	pass := GetSetting("mikrotik_pass", "")
+	pass := decryptSecret(GetSetting("mikrotik_pass", ""))
 	isTLS := GetSetting("mikrotik_tls", "false")
 
 	addr := net.JoinHostPort(host, port)
@@ -2429,12 +2522,18 @@ func execMikrotik(command ...string) error {
 }
 
 func GetMikrotikConfig(c *gin.Context) {
+	storedPass := decryptSecret(GetSetting("mikrotik_pass", ""))
+	maskedPass := ""
+	if storedPass != "" {
+		maskedPass = "••••••"
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"host": GetSetting("mikrotik_host", "192.168.88.1"),
-		"port": GetSetting("mikrotik_port", "8728"),
-		"user": GetSetting("mikrotik_user", "admin"),
-		"pass": GetSetting("mikrotik_pass", ""),
-		"tls":  GetSetting("mikrotik_tls", "false"),
+		"host":     GetSetting("mikrotik_host", "192.168.88.1"),
+		"port":     GetSetting("mikrotik_port", "8728"),
+		"user":     GetSetting("mikrotik_user", "admin"),
+		"pass":     maskedPass,
+		"pass_set": storedPass != "",
+		"tls":      GetSetting("mikrotik_tls", "false"),
 	})
 }
 
@@ -2452,7 +2551,9 @@ func SaveMikrotikConfig(c *gin.Context) {
 		SetSetting("mikrotik_port", req.Port)
 	}
 	SetSetting("mikrotik_user", req.User)
-	SetSetting("mikrotik_pass", req.Pass)
+	if req.Pass != "••••••" {
+		SetSetting("mikrotik_pass", encryptSecret(req.Pass))
+	}
 	if req.TLS != "" {
 		SetSetting("mikrotik_tls", req.TLS)
 	}
@@ -2482,8 +2583,8 @@ func TestMikrotikConnection(c *gin.Context) {
 	if user == "" {
 		user = GetSetting("mikrotik_user", "admin")
 	}
-	if pass == "" && req.Host == "" {
-		pass = GetSetting("mikrotik_pass", "")
+	if pass == "••••••" || (pass == "" && req.Host == "") {
+		pass = decryptSecret(GetSetting("mikrotik_pass", ""))
 	}
 	if isTLS == "" {
 		isTLS = GetSetting("mikrotik_tls", "false")
@@ -2905,12 +3006,12 @@ func ImportMikrotikCustomers(c *gin.Context) {
 		comment := m["comment"]
 		name := user
 		if comment != "" {
-			name = comment
+			name = sanitizeInputText(comment)
 		}
 
 		query := `INSERT INTO customers (name, package, pppoe_user, pppoe_pass, ip_address, status, due_date)
 		          VALUES (?, ?, ?, ?, ?, ?, date('now', '+30 days'))`
-		_, err := DB.Exec(query, name, profile, user, pass, ip, status)
+		_, err := DB.Exec(query, name, profile, user, encryptSecret(pass), ip, status)
 		if err == nil {
 			imported++
 		}
@@ -2942,7 +3043,7 @@ func ExportCustomersToMikrotik(c *gin.Context) {
 	for rows.Next() {
 		var name, pkg, user, pass, ip, status string
 		if err := rows.Scan(&name, &pkg, &user, &pass, &ip, &status); err == nil && user != "" {
-			if err := upsertPPPoESecret(conn, user, pass, pkg, ip, name, status == "isolated"); err == nil {
+			if err := upsertPPPoESecret(conn, user, decryptSecret(pass), pkg, ip, name, status == "isolated"); err == nil {
 				exported++
 			}
 		}
@@ -2995,6 +3096,22 @@ func ExecMikrotikCommand(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Command wajib diisi"})
 		return
 	}
+
+	// Batasi perintah destruktif/berbahaya pada web terminal MikroTik
+	cmdLower := strings.ToLower(strings.TrimSpace(req.Command))
+	dangerousCmds := []string{
+		"/system/reset-configuration", "/system/shutdown", "/system/reboot",
+		"/user/remove", "/user/add", "/user/set", "/file/remove", "/tool/fetch",
+	}
+	for _, d := range dangerousCmds {
+		if strings.HasPrefix(cmdLower, d) {
+			AuditLog(c, "MIKROTIK_EXEC_BLOCKED", req.Command)
+			c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Perintah berbahaya '%s' diblokir dari web terminal demi keamanan router.", d)})
+			return
+		}
+	}
+
+	AuditLog(c, "MIKROTIK_EXEC", req.Command)
 
 	conn, err := getMikrotikClient()
 	if err != nil {
@@ -3837,6 +3954,12 @@ func ExportBackupHandler(c *gin.Context) {
 		for rows.Next() {
 			var k, v string
 			if err := rows.Scan(&k, &v); err == nil {
+				if k == "app_master_key" || k == "admin_pass" {
+					continue
+				}
+				if k == "mikrotik_pass" {
+					v = decryptSecret(v)
+				}
 				settings[k] = v
 			}
 		}
@@ -3880,7 +4003,7 @@ func ExportBackupHandler(c *gin.Context) {
 					"phone":      phone,
 					"package":    pkg,
 					"pppoe_user": user,
-					"pppoe_pass": pass,
+					"pppoe_pass": decryptSecret(pass),
 					"ip_address": ip,
 					"status":     status,
 					"due_date":   due,
@@ -3957,12 +4080,20 @@ func ImportBackupHandler(c *gin.Context) {
 		return
 	}
 
-	// Simpan Settings
+	// Simpan Settings (lindungi key sensitif agar tidak bisa ditimpa file backup)
 	for k, v := range payload.Settings {
+		if k == "admin_pass" || k == "admin_user" || k == "app_master_key" {
+			continue
+		}
+		if k == "mikrotik_pass" {
+			v = encryptSecret(v)
+		} else {
+			v = sanitizeInputText(v)
+		}
 		_, _ = DB.Exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", k, v)
 	}
 
-	// Simpan Devices
+	// Simpan Devices (sanitasi teks)
 	for _, d := range payload.Devices {
 		id, _ := d["id"].(string)
 		name, _ := d["name"].(string)
@@ -3970,12 +4101,14 @@ func ImportBackupHandler(c *gin.Context) {
 		status, _ := d["status"].(string)
 		lat, _ := d["lat"].(float64)
 		lng, _ := d["lng"].(float64)
+		id = sanitizeInputText(id)
+		name = sanitizeInputText(name)
 		if id != "" {
 			_, _ = DB.Exec("INSERT OR REPLACE INTO monitored_devices (id, name, ip, status, lat, lng) VALUES (?, ?, ?, ?, ?, ?)", id, name, ip, status, lat, lng)
 		}
 	}
 
-	// Simpan Customers
+	// Simpan Customers (sanitasi teks & enkripsi pppoe_pass)
 	for _, cust := range payload.Customers {
 		idFloat, _ := cust["id"].(float64)
 		id := int(idFloat)
@@ -3991,17 +4124,22 @@ func ImportBackupHandler(c *gin.Context) {
 		lat, _ := cust["lat"].(float64)
 		lng, _ := cust["lng"].(float64)
 
+		name = sanitizeInputText(name)
+		addr = sanitizeInputText(addr)
+		phone = sanitizeInputText(phone)
+		encPass := encryptSecret(pass)
+
 		if user != "" {
 			if id > 0 {
 				_, _ = DB.Exec(`INSERT OR REPLACE INTO customers 
 					(id, name, address, phone, package, pppoe_user, pppoe_pass, ip_address, status, due_date, lat, lng)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					id, name, addr, phone, pkg, user, pass, ip, status, due, lat, lng)
+					id, name, addr, phone, pkg, user, encPass, ip, status, due, lat, lng)
 			} else {
 				_, _ = DB.Exec(`INSERT INTO customers 
 					(name, address, phone, package, pppoe_user, pppoe_pass, ip_address, status, due_date, lat, lng)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					name, addr, phone, pkg, user, pass, ip, status, due, lat, lng)
+					name, addr, phone, pkg, user, encPass, ip, status, due, lat, lng)
 			}
 		}
 	}
