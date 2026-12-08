@@ -170,51 +170,51 @@ export default function Login({ onLoginSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-4 selection:bg-cyan-500 selection:text-black">
-      <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-7 shadow-2xl relative z-10 space-y-5 animate-scale-in">
+    <div className="min-h-screen bg-[#0b0e14] text-slate-100 flex flex-col justify-center items-center p-4 selection:bg-white selection:text-slate-950">
+      <div className="w-full max-w-sm bg-[#11151f] border border-white/[0.08] rounded-xl p-6 sm:p-7 shadow-xl relative z-10 space-y-5 animate-scale-in">
         {/* Header Logo & Simple Switch Theme */}
-        <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700/80 flex items-center justify-center text-cyan-500 animate-pulse-glow">
-              <Shield className="w-4 h-4 text-cyan-500" />
+        <div className="flex justify-between items-center pb-3 border-b border-white/[0.06]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-white">
+              <Shield className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h1 className="text-base font-black tracking-tight text-white flex items-center">
-                <span>NetGuard</span>
-                <span className="text-cyan-500 ml-0.5">Hub</span>
+              <h1 className="text-sm font-semibold tracking-tight text-white">
+                NetGuard Hub
               </h1>
+              <p className="text-[11px] text-slate-500">NOC &amp; Billing System</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={toggleTheme}
-            className="p-1.5 rounded-lg border border-slate-700/80 bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition text-xs flex items-center gap-1 btn-interactive hover:scale-105 active:scale-90"
+            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07] text-slate-300 transition text-xs flex items-center gap-1"
             title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
           >
             {theme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400 transition-transform duration-300 hover:rotate-90" />
+              <Sun className="w-3.5 h-3.5 text-slate-300" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-slate-600 transition-transform duration-300 hover:-rotate-12" />
+              <Moon className="w-3.5 h-3.5 text-slate-600" />
             )}
           </button>
         </div>
 
         <div>
-          <h2 className="text-sm font-bold text-white tracking-tight">Masuk Akun</h2>
+          <h2 className="text-base font-semibold text-white tracking-tight">Masuk ke Workspace</h2>
           <p className="text-slate-400 text-xs mt-0.5">
-            Silakan masukkan kredensial Anda.
+            Gunakan akun Admin, NOC, Teknisi, atau Bendahara Anda.
           </p>
         </div>
 
         {/* Form Login Sederhana */}
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs font-sans">
           <div>
-            <label className="block text-slate-300 font-medium mb-1 text-xs">
+            <label className="block text-slate-300 font-medium mb-1.5 text-xs">
               Username
             </label>
             <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
                 <User className="w-3.5 h-3.5" />
               </span>
               <input
@@ -225,17 +225,17 @@ export default function Login({ onLoginSuccess }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Masukkan username"
-                className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50"
+                className="w-full bg-[#0b0e14] border border-white/[0.1] focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-slate-300 font-medium mb-1 text-xs">
+            <label className="block text-slate-300 font-medium mb-1.5 text-xs">
               Password
             </label>
             <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
                 <Lock className="w-3.5 h-3.5" />
               </span>
               <input
@@ -249,7 +249,7 @@ export default function Login({ onLoginSuccess }) {
                   setPassword(e.target.value);
                 }}
                 placeholder={lockoutSeconds > 0 ? `Terkunci (${lockoutSeconds} detik)...` : 'Masukkan kata sandi'}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl pl-9 pr-9 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-[#0b0e14] border border-white/[0.1] focus:border-white/30 rounded-lg pl-9 pr-9 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
@@ -291,15 +291,15 @@ export default function Login({ onLoginSuccess }) {
           <button
             type="submit"
             disabled={lockoutSeconds > 0 || loading}
-            className={`w-full py-2.5 rounded-xl font-bold text-xs tracking-wide text-white transition flex items-center justify-center gap-1.5 btn-interactive ${
+            className={`w-full py-2.5 rounded-lg font-semibold text-xs tracking-wide transition flex items-center justify-center gap-1.5 ${
               lockoutSeconds > 0
-                ? 'bg-slate-800 border border-slate-700 text-slate-500 cursor-not-allowed'
-                : 'bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 shadow-sm hover:scale-[1.01]'
+                ? 'bg-white/[0.06] border border-white/[0.08] text-slate-500 cursor-not-allowed'
+                : 'bg-white text-slate-950 hover:bg-slate-200 active:bg-slate-300'
             }`}
           >
             {loading ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span>Memverifikasi...</span>
               </>
             ) : lockoutSeconds > 0 ? (

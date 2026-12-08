@@ -121,21 +121,36 @@ html:not(.dark) .shadow-2xl {
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05) !important;
 }
 
-/* ==================== DARK MODE MINIMALIST OVERRIDES ==================== */
+/* ==================== DARK MODE OBSIDIAN MATTE OVERRIDES ==================== */
 html.dark {
-  background-color: #090d16;
-  color: #f8fafc;
+  background-color: #0b0e14;
+  color: #f1f5f9;
 }
 
 html.dark body,
 html.dark .bg-slate-950 {
-  background-color: #090d16 !important;
+  background-color: #0b0e14 !important;
 }
 
 html.dark .bg-slate-900,
 html.dark .bg-slate-900\/90,
-html.dark .bg-slate-900\/95 {
-  background-color: #0f172a !important;
+html.dark .bg-slate-900\/95,
+html.dark .bg-slate-900\/60,
+html.dark .bg-slate-900\/40 {
+  background-color: #11151f !important;
+}
+
+html.dark .bg-slate-800,
+html.dark .bg-slate-800\/80,
+html.dark .bg-slate-800\/60 {
+  background-color: #171c28 !important;
+}
+
+html.dark .border-slate-800,
+html.dark .border-slate-800\/80,
+html.dark .border-slate-800\/90,
+html.dark .border-slate-700 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 /* Leaflet map tile rendering fixes: cegah gambar pecah/hilang saat zoom */
@@ -218,11 +233,9 @@ html.dark ::-webkit-scrollbar-thumb {
 @keyframes pulseGlow {
   0%, 100% {
     opacity: 1;
-    filter: drop-shadow(0 0 2px rgba(6, 182, 212, 0.4));
   }
   50% {
-    opacity: 0.8;
-    filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.8));
+    opacity: 0.72;
   }
 }
 

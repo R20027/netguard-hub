@@ -23,7 +23,10 @@ import {
   Eye,
   Type,
   Sun,
-  Moon
+  Moon,
+  RefreshCw,
+  ChevronRight,
+  Lock
 } from 'lucide-react';
 import Tickets from './Tickets';
 import NocMap from './NocMap';
@@ -402,219 +405,309 @@ function App() {
     { id: 'bendahara', label: 'Bendahara', desc: 'Keuangan & Tagihan', icon: '💰' },
   ];
 
+  const activeTabObj = tabs.find((t) => t.id === tab) || tabs[0];
+
   return (
-    <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black ${
+    <div className={`min-h-screen bg-[#0b0e14] text-slate-100 flex flex-col md:flex-row font-sans selection:bg-white selection:text-slate-950 ${
       isLargeText ? 'text-base font-normal' : 'text-sm font-normal'
     }`}>
-      {/* TOP HEADER */}
-      <header className="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex justify-between items-center gap-2 sm:gap-3">
-          {/* Logo & Identity */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700/80 flex items-center justify-center text-cyan-500 shrink-0">
-              <ShieldCheck className="w-5 h-5 text-cyan-500" />
+      {/* ==================== DESKTOP LEFT SIDEBAR (BETTER STACK / OBSIDIAN STYLE) ==================== */}
+      <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col border-r border-white/[0.07] bg-[#0e121a] sticky top-0 h-screen">
+        {/* Workspace Brand */}
+        <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-slate-100 shrink-0">
+              <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base font-black tracking-tight text-white flex items-center shrink-0">
-                <span>NetGuard</span>
-                <span className="text-cyan-500 ml-0.5">Hub</span>
-              </h1>
-              <p className="text-[10px] text-slate-400 font-mono hidden sm:block">
-                PT Satelit Global Media &bull; Bangsalsari Jember
-              </p>
+              <div className="text-sm font-semibold tracking-tight text-white truncate">NetGuard</div>
+              <div className="text-[11px] text-slate-500 truncate">PT Satelit Global Media</div>
             </div>
           </div>
+          <span className={`w-2 h-2 rounded-full shrink-0 ${mtStatus?.connected ? 'bg-emerald-500' : 'bg-slate-600'}`} title={mtStatus?.connected ? 'MikroTik Terhubung' : 'MikroTik Standby'} />
+        </div>
 
-          {/* Quick Controls: Theme Switcher, Large Text Toggle & Logout */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Minimalist Switch Light / Dark Mode */}
+        {/* Navigation Links */}
+        <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-slate-500 tracking-wide">
+            Operasional
+          </div>
+          {tabs.map((t) => {
+            const TabIcon = t.Icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`w-full px-2.5 py-2 rounded-lg text-[13px] font-medium flex items-center justify-between gap-2 transition-colors ${
+                  active
+                    ? 'bg-white/[0.08] text-white'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <TabIcon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
+                  <span className="truncate">{t.shortLabel || t.label}</span>
+                </span>
+                {t.badge && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold tabular-nums ${
+                    t.badgeColor === 'bg-emerald-600'
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                      : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
+                  }`}>
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Role & Controls Footer */}
+        <div className="p-3 border-t border-white/[0.06] space-y-2.5 bg-[#0c1017]">
+          {/* Role Switcher (Admin only) or Locked Badge */}
+          {authRole === 'admin' ? (
+            <div className="space-y-1">
+              <div className="text-[10px] font-medium text-slate-500 px-1">Simulasi Tampilan Role</div>
+              <div className="grid grid-cols-2 gap-1">
+                {ROLES.map((r) => {
+                  const active = userRole === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => handleRoleChange(r.id)}
+                      title={`${r.label}: ${r.desc}`}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium text-left truncate transition-colors ${
+                        active
+                          ? 'bg-white/[0.12] text-white border border-white/[0.12]'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-xs text-slate-300">
+              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="truncate font-medium">
+                {ROLES.find((r) => r.id === userRole)?.label || userRole.toUpperCase()}
+              </span>
+            </div>
+          )}
+
+          {/* Utility Row */}
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl font-semibold flex items-center gap-1.5 text-xs border border-slate-700/80 bg-slate-800/80 hover:bg-slate-700 text-slate-200 btn-interactive hover:scale-105 active:scale-90"
+              className="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center gap-1.5 transition-colors"
               title={theme === 'dark' ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
             >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400 transition-transform duration-300 hover:rotate-90" />
-                  <span className="hidden sm:inline text-xs">Terang</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-slate-600 transition-transform duration-300 hover:-rotate-12" />
-                  <span className="hidden sm:inline text-xs">Gelap</span>
-                </>
-              )}
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-slate-300" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
+              <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
             </button>
-
-            {/* Tombol Aksesibilitas: Teks Besar */}
             <button
               type="button"
               onClick={toggleLargeText}
-              className={`p-1.5 sm:px-2.5 sm:py-1 rounded-xl font-bold flex items-center gap-1.5 text-xs border btn-interactive hover:scale-105 active:scale-90 ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
                 isLargeText
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700/80'
+                  ? 'bg-white text-slate-950 border-white'
+                  : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300'
               }`}
-              title="Perbesar teks untuk kemudahan membaca"
+              title="Perbesar ukuran teks"
             >
               <Type className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline text-xs">
-                {isLargeText ? 'Teks Besar' : 'Teks'}
-              </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300 transition-colors"
+              title="Info Akses LAN"
+            >
+              <Globe className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-            {/* Logout Button */}
+          {/* Account & Logout */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-200 truncate">{userFullName}</div>
+              <div className="text-[11px] text-slate-500 font-mono truncate">{currentUser} · {userRole}</div>
+            </div>
             <button
               type="button"
               onClick={handleLogout}
-              className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl font-semibold bg-rose-950/60 hover:bg-rose-900 border border-rose-800/60 text-rose-200 text-xs flex items-center gap-1 btn-interactive hover:scale-105 active:scale-90"
-              title="Keluar dari sesi saat ini"
+              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-rose-500/15 hover:border-rose-500/30 text-slate-400 hover:text-rose-300 transition-colors shrink-0"
+              title="Keluar"
             >
-              <LogOut className="w-3.5 h-3.5 text-rose-400" />
-              <span className="hidden sm:inline text-xs">Keluar</span>
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+      </aside>
 
-        {/* ROLE BAR: Hanya Admin yang boleh simulasi pindah role; akun NOC/Teknisi/Bendahara terkunci ke rolenya sendiri */}
-        <div className="border-t border-slate-800/80 bg-slate-950/70 px-3 sm:px-6 py-1.5">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 flex-wrap">
-            {authRole === 'admin' ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
-                  Pilih Role:
+      {/* ==================== RIGHT WORKSPACE SHELL ==================== */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* MOBILE TOP HEADER */}
+        <header className="md:hidden bg-[#0e121a]/95 backdrop-blur-md border-b border-white/[0.07] sticky top-0 z-50 px-3.5 py-2.5 flex justify-between items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-white shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-white truncate">NetGuard Hub</div>
+              <div className="text-[10px] text-slate-400 font-mono truncate">{currentUser} · {userRole.toUpperCase()}</div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300"
+              title="Ganti Tema"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleLargeText}
+              className={`p-1.5 rounded-lg border ${isLargeText ? 'bg-white text-slate-950 border-white' : 'border-white/[0.08] bg-white/[0.03] text-slate-300'}`}
+              title="Teks Besar"
+            >
+              <Type className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] text-rose-300"
+              title="Keluar"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </header>
+
+        {/* BETTER STACK STYLE HERO STATUS HEADER */}
+        <section className="border-b border-white/[0.06] bg-[#0b0e14] px-4 sm:px-8 pt-5 pb-4">
+          <div className="max-w-6xl mx-auto space-y-4">
+            {/* Breadcrumb */}
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span>Monitors</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="text-slate-300 font-medium">{activeTabObj?.shortLabel || activeTabObj?.label}</span>
+            </div>
+
+            {/* Primary Status Identity + Action Row */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3">
+                <span className="relative flex h-3 w-3 mt-1 sm:mt-0 shrink-0">
+                  {mtStatus?.connected && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"></span>
+                  )}
+                  <span className={`relative inline-flex rounded-full h-3 w-3 ${
+                    mtStatus?.connected ? 'bg-emerald-500' : 'bg-slate-600'
+                  }`}></span>
                 </span>
-                <div className="inline-flex bg-slate-900 p-0.5 rounded-xl border border-slate-800/90 gap-0.5 w-full sm:w-auto">
-                  {ROLES.map((r) => {
-                    const active = userRole === r.id;
-                    return (
-                      <button
-                        key={r.id}
-                        onClick={() => handleRoleChange(r.id)}
-                        className={`flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 btn-interactive ${
-                          active
-                            ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/30 scale-[1.02] ring-1 ring-cyan-400/40'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                        }`}
-                        title={`${r.label}: ${r.desc}`}
-                      >
-                        <span className="text-xs transition-transform duration-200">{r.icon}</span>
-                        <span>{r.label}</span>
-                      </button>
-                    );
-                  })}
+                <div>
+                  <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-white">
+                    {mtStatus?.connected ? (mtStatus.identity || 'MikroTik RouterOS') : 'NetGuard NOC Hub'}
+                  </h1>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {mtStatus?.connected ? (
+                      <>
+                        <span className="text-emerald-400 font-medium">Up</span>
+                        {' · '}Latensi {mtStatus.latency_ms}ms · {mtStatus.host || '192.168.88.1'}
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-slate-300 font-medium">Standby</span>
+                        {' · '}Router {mtStatus?.host || '192.168.88.1'} belum tersambung
+                      </>
+                    )}
+                  </p>
                 </div>
               </div>
-            ) : (
-              <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
-                <span>🔒</span>
-                <span>Mode Terkunci: {ROLES.find((r) => r.id === userRole)?.label || userRole.toUpperCase()}</span>
-                <span className="text-[11px] font-normal text-slate-400 hidden sm:inline">
-                  ({ROLES.find((r) => r.id === userRole)?.desc})
-                </span>
-              </div>
-            )}
 
-            {/* Role Info badge */}
-            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-slate-400">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
-              </span>
-              <span>Akun: <strong className="text-cyan-300 font-bold uppercase">{currentUser}</strong> &bull; Role: <strong className="text-cyan-300 font-bold uppercase">{userRole}</strong></span>
-            </div>
-          </div>
-        </div>
-
-        {/* DESKTOP NAVIGATION TABS */}
-        <div className="border-t border-slate-800/80 hidden md:block bg-slate-900/40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-1">
-            {tabs.map((t) => {
-              const TabIcon = t.Icon;
-              const active = tab === t.id;
-              return (
+              {/* Clean Outline Action Buttons */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {tabs.some((t) => t.id === 'tickets') && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('tickets')}
+                    className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Insiden ({openTicketCount})</span>
+                  </button>
+                )}
                 <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap btn-interactive ${
-                    active
-                      ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 shadow-sm scale-[1.01]'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-                  }`}
+                  type="button"
+                  onClick={() => setShowShareModal(true)}
+                  className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
                 >
-                  <TabIcon className={`w-3.5 h-3.5 transition-transform duration-200 ${active ? 'text-cyan-400 scale-110' : 'text-slate-400'}`} />
-                  <span>{t.label}</span>
-                  {t.badge && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold text-white animate-pulse ${t.badgeColor || 'bg-rose-500'}`}>
-                      {t.badge}
-                    </span>
-                  )}
+                  <Globe className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Akses LAN</span>
                 </button>
-              );
-            })}
-          </div>
-        </div>
-      </header>
-
-      {/* QUICK STATUS BAR (MINIMALIST & CLEAN) */}
-      <section className="bg-slate-900/60 border-b border-slate-800/80 px-3 sm:px-6 py-1.5 text-xs">
-        <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
-          {/* Status Router MikroTik & Role Mode */}
-          <div className="flex items-center gap-2">
-            {mtStatus?.connected ? (
-              <div className="flex items-center gap-1.5 bg-emerald-950/40 border border-emerald-800/60 px-2 py-0.5 rounded-lg text-emerald-300 text-[11px] font-mono">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span>{mtStatus.identity || 'RouterOS'} Online</span>
-                <span className="text-emerald-500/50">({mtStatus.latency_ms}ms)</span>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Refresh</span>
+                </button>
               </div>
-            ) : (
-              <div className="flex items-center gap-1.5 bg-rose-950/40 border border-rose-800/60 px-2 py-0.5 rounded-lg text-rose-300 text-[11px] font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                <span>MikroTik Terputus ({mtStatus?.host || '192.168.88.1'})</span>
-              </div>
-            )}
-
-            {userRole === 'noc' && (
-              <span className="text-cyan-400 font-mono text-[11px] hidden sm:inline">
-                &bull; Mode Baca Saja (Read-Only)
-              </span>
-            )}
-          </div>
-
-          {/* Quick Metrics Sederhana */}
-          {stats && (
-            <div className="flex items-center gap-2 text-slate-400 text-xs font-mono">
-              <span>{stats.active_customers} Pelanggan Aktif</span>
-              {stats.unpaid_invoices > 0 && (
-                <span className="text-amber-400 animate-pulse">&bull; {stats.unpaid_invoices} Tagihan Pending</span>
-              )}
             </div>
-          )}
-        </div>
-      </section>
 
-      {/* MAIN VIEW CONTENT (HANYA MERENDER TAB YANG SESUAI ROLE PENGGUNA) */}
-      <main key={`${tab}-${userRole}`} className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-6 flex-1 animate-fade-in-up">
-        {tabs.some((t) => t.id === tab) && (
-          <>
-            {tab === 'tickets' && <Tickets onSwitchTab={handleSwitchTab} mtStatus={mtStatus} isLargeText={isLargeText} userRole={userRole} />}
-            {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} mtStatus={mtStatus} />}
-            {tab === 'customers' && <Customers onSwitchTab={handleSwitchTab} isLargeText={isLargeText} userRole={userRole} />}
-            {tab === 'invoices' && <Invoices isLargeText={isLargeText} userRole={userRole} />}
-            {tab === 'finance' && <FinanceReport isLargeText={isLargeText} />}
-            {tab === 'firewall' && <FirewallLogs isLargeText={isLargeText} userRole={userRole} />}
-            {tab === 'mikrotik' && <Mikrotik onConnectedChange={loadAll} isLargeText={isLargeText} userRole={userRole} />}
-            {tab === 'users' && <UserManagement isLargeText={isLargeText} />}
-          </>
-        )}
-      </main>
+            {/* Metric Cards (Hidden on Map tab to maximize map canvas) */}
+            {tab !== 'map' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                  <div className="text-xs text-slate-400">Status RouterOS</div>
+                  <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
+                    {mtStatus?.connected ? `Online · ${mtStatus.latency_ms}ms` : 'Standby'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                  <div className="text-xs text-slate-400">Insiden Terbuka</div>
+                  <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
+                    {openTicketCount} {openTicketCount === 0 ? 'Normal' : 'Gangguan'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                  <div className="text-xs text-slate-400">Pelanggan &amp; Tagihan</div>
+                  <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
+                    {stats ? `${stats.active_customers} Aktif · ${stats.unpaid_invoices} Pending` : '—'}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* MAIN VIEW CONTENT (HANYA MERENDER TAB YANG SESUAI ROLE PENGGUNA) */}
+        <main key={`${tab}-${userRole}`} className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-5 pb-24 md:pb-8 flex-1 animate-fade-in-up">
+          {tabs.some((t) => t.id === tab) && (
+            <>
+              {tab === 'tickets' && <Tickets onSwitchTab={handleSwitchTab} mtStatus={mtStatus} isLargeText={isLargeText} userRole={userRole} />}
+              {tab === 'map' && <NocMap focusTarget={mapFocusTarget} onClearFocusTarget={() => setMapFocusTarget(null)} isLargeText={isLargeText} userRole={userRole} mtStatus={mtStatus} />}
+              {tab === 'customers' && <Customers onSwitchTab={handleSwitchTab} isLargeText={isLargeText} userRole={userRole} />}
+              {tab === 'invoices' && <Invoices isLargeText={isLargeText} userRole={userRole} />}
+              {tab === 'finance' && <FinanceReport isLargeText={isLargeText} />}
+              {tab === 'firewall' && <FirewallLogs isLargeText={isLargeText} userRole={userRole} />}
+              {tab === 'mikrotik' && <Mikrotik onConnectedChange={loadAll} isLargeText={isLargeText} userRole={userRole} />}
+              {tab === 'users' && <UserManagement isLargeText={isLargeText} />}
+            </>
+          )}
+        </main>
+      </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 shadow-2xl flex items-center justify-around px-1 py-1.5">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0e121a]/95 backdrop-blur-lg border-t border-white/[0.08] flex items-center justify-around px-1 py-1.5">
         {tabs.map((t) => {
           const TabIcon = t.Icon;
           const active = tab === t.id;
@@ -622,18 +715,17 @@ function App() {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex flex-col items-center justify-center flex-1 py-1.5 px-1 rounded-xl btn-interactive relative ${
-                active ? 'text-cyan-400 font-bold -translate-y-0.5' : 'text-slate-400 hover:text-slate-200'
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 px-1 rounded-lg transition-colors relative ${
+                active ? 'text-white font-semibold' : 'text-slate-500 hover:text-slate-300'
               }`}
             >
               <div className="relative">
-                <TabIcon className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110' : ''}`} />
+                <TabIcon className="w-5 h-5" />
                 {t.badge && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-rose-500"></span>
                 )}
               </div>
-              <span className="text-[10px] mt-0.5 tracking-tight font-medium truncate max-w-[65px]">{t.shortLabel}</span>
-              {active && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-0.5 shadow-sm shadow-cyan-400"></span>}
+              <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[65px]">{t.shortLabel}</span>
             </button>
           );
         })}
