@@ -1800,7 +1800,7 @@ export default function NocMap({ focusTarget, onClearFocusTarget, isLargeText, u
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold shadow transition"
+                className="w-full py-2.5 rounded-xl btn-obsidian-primary font-semibold shadow-sm transition"
               >
                 + Simpan Node Infrastruktur ke Peta
               </button>

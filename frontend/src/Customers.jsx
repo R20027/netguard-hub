@@ -366,7 +366,7 @@ export default function Customers({ onSwitchTab, isLargeText, userRole }) {
   return (
     <div className="space-y-6">
       {/* HEADER SECTION */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-white tracking-tight">
@@ -385,7 +385,7 @@ export default function Customers({ onSwitchTab, isLargeText, userRole }) {
           {userRole !== 'noc' && (
             <button
               onClick={openAddModal}
-              className={`px-4 rounded-xl font-semibold bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white shadow-lg shadow-cyan-600/25 transition flex items-center justify-center gap-2 ${
+              className={`px-4 rounded-xl font-semibold btn-obsidian-primary shadow-sm transition flex items-center justify-center gap-2 ${
                 isLargeText ? 'h-12 text-base' : 'py-2.5 text-xs sm:text-sm'
               }`}
             >
@@ -1067,7 +1067,7 @@ export default function Customers({ onSwitchTab, isLargeText, userRole }) {
               </button>
               <button
                 type="submit"
-                className="flex-1 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-semibold text-xs p-2.5 rounded-xl transition shadow"
+                className="flex-1 btn-obsidian-primary font-semibold text-xs p-2.5 rounded-xl transition shadow-sm"
               >
                 {editingId ? 'Simpan Perubahan' : 'Simpan & Buat Secret di MikroTik'}
               </button>

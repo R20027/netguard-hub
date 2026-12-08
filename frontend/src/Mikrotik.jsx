@@ -372,7 +372,7 @@ export default function Mikrotik({ onConnectedChange, isLargeText, userRole }) {
   return (
     <div className="space-y-6">
       {/* HEADER SECTION */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
             <span>📡 Universal MikroTik Connector</span>
@@ -385,7 +385,7 @@ export default function Mikrotik({ onConnectedChange, isLargeText, userRole }) {
           <button
             onClick={() => testConnection()}
             disabled={loading}
-            className="flex-1 md:flex-none justify-center bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition flex items-center gap-2 shadow-lg shadow-indigo-600/30 text-white"
+            className="flex-1 md:flex-none justify-center btn-obsidian-primary disabled:opacity-50 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition flex items-center gap-2 shadow-sm"
           >
             <span>⚡ Uji / Refresh Koneksi</span>
           </button>
@@ -1165,7 +1165,7 @@ export default function Mikrotik({ onConnectedChange, isLargeText, userRole }) {
                 type="button"
                 onClick={setupDomainOnMikrotik}
                 disabled={loading || !testResult?.connected}
-                className="w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-50 text-white font-bold py-2 px-3 rounded-xl text-xs transition shadow-lg shadow-cyan-600/20 flex items-center justify-center gap-1.5"
+                className="w-full btn-obsidian-primary disabled:opacity-50 font-semibold py-2 px-3 rounded-xl text-xs transition shadow-sm flex items-center justify-center gap-1.5"
               >
                 <span>🚀</span>
                 <span>Pasang DNS guardhub.com ke MikroTik</span>
