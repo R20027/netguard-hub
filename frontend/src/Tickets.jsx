@@ -163,11 +163,11 @@ export default function Tickets({ onSwitchTab, mtStatus, isLargeText, userRole }
               <Radio className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                   Sentinel Auto-Detector &amp; Incident Dispatch
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-cyan-950 text-cyan-300 border border-cyan-800">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-cyan-950 text-cyan-300 border border-cyan-800 whitespace-nowrap">
                   REAL-TIME ACTIVE
                 </span>
               </div>

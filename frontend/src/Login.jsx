@@ -170,12 +170,12 @@ export default function Login({ onLoginSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] text-slate-100 flex flex-col justify-center items-center p-4 selection:bg-white selection:text-slate-950">
-      <div className="w-full max-w-sm bg-[#11151f] border border-white/[0.08] rounded-xl p-6 sm:p-7 shadow-xl relative z-10 space-y-5 animate-scale-in">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-4 selection:bg-slate-200 selection:text-slate-950">
+      <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-xl p-6 sm:p-7 shadow-xl relative z-10 space-y-5 animate-scale-in">
         {/* Header Logo & Simple Switch Theme */}
-        <div className="flex justify-between items-center pb-3 border-b border-white/[0.06]">
+        <div className="flex justify-between items-center pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-white">
+            <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white">
               <Shield className="w-4 h-4 text-white" />
             </div>
             <div>
@@ -189,7 +189,7 @@ export default function Login({ onLoginSuccess }) {
           <button
             type="button"
             onClick={toggleTheme}
-            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07] text-slate-300 transition text-xs flex items-center gap-1"
+            className="p-1.5 rounded-lg border border-slate-800 bg-slate-800 hover:bg-slate-700 text-slate-300 transition text-xs flex items-center gap-1"
             title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
           >
             {theme === 'dark' ? (
@@ -225,7 +225,7 @@ export default function Login({ onLoginSuccess }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Masukkan username"
-                className="w-full bg-[#0b0e14] border border-white/[0.1] focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-slate-500 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50"
               />
             </div>
           </div>
@@ -249,7 +249,7 @@ export default function Login({ onLoginSuccess }) {
                   setPassword(e.target.value);
                 }}
                 placeholder={lockoutSeconds > 0 ? `Terkunci (${lockoutSeconds} detik)...` : 'Masukkan kata sandi'}
-                className="w-full bg-[#0b0e14] border border-white/[0.1] focus:border-white/30 rounded-lg pl-9 pr-9 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-slate-500 rounded-lg pl-9 pr-9 py-2 text-sm text-white placeholder-slate-500 outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
@@ -293,8 +293,8 @@ export default function Login({ onLoginSuccess }) {
             disabled={lockoutSeconds > 0 || loading}
             className={`w-full py-2.5 rounded-lg font-semibold text-xs tracking-wide transition flex items-center justify-center gap-1.5 ${
               lockoutSeconds > 0
-                ? 'bg-white/[0.06] border border-white/[0.08] text-slate-500 cursor-not-allowed'
-                : 'bg-white text-slate-950 hover:bg-slate-200 active:bg-slate-300'
+                ? 'bg-slate-800 border border-slate-700 text-slate-500 cursor-not-allowed'
+                : 'btn-obsidian-primary shadow-sm'
             }`}
           >
             {loading ? (

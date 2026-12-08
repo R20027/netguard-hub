@@ -408,15 +408,15 @@ function App() {
   const activeTabObj = tabs.find((t) => t.id === tab) || tabs[0];
 
   return (
-    <div className={`min-h-screen bg-[#0b0e14] text-slate-100 flex flex-col md:flex-row font-sans selection:bg-white selection:text-slate-950 ${
+    <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row font-sans selection:bg-slate-200 selection:text-slate-950 ${
       isLargeText ? 'text-base font-normal' : 'text-sm font-normal'
     }`}>
       {/* ==================== DESKTOP LEFT SIDEBAR (BETTER STACK / OBSIDIAN STYLE) ==================== */}
-      <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col border-r border-white/[0.07] bg-[#0e121a] sticky top-0 h-screen">
+      <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900 sticky top-0 h-screen">
         {/* Workspace Brand */}
-        <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
+        <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-slate-100 shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -439,10 +439,10 @@ function App() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`w-full px-2.5 py-2 rounded-lg text-[13px] font-medium flex items-center justify-between gap-2 transition-colors ${
+                className={`w-full px-2.5 py-2 rounded-lg text-[13px] flex items-center justify-between gap-2 transition-colors border ${
                   active
-                    ? 'bg-white/[0.08] text-white'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
+                    ? 'bg-slate-800 text-white font-semibold border-slate-700'
+                    : 'text-slate-400 font-medium hover:text-slate-200 hover:bg-slate-800/40 border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -464,7 +464,7 @@ function App() {
         </div>
 
         {/* Role & Controls Footer */}
-        <div className="p-3 border-t border-white/[0.06] space-y-2.5 bg-[#0c1017]">
+        <div className="p-3 border-t border-slate-800 space-y-2.5 bg-slate-950/60">
           {/* Role Switcher (Admin only) or Locked Badge */}
           {authRole === 'admin' ? (
             <div className="space-y-1">
@@ -477,10 +477,10 @@ function App() {
                       key={r.id}
                       onClick={() => handleRoleChange(r.id)}
                       title={`${r.label}: ${r.desc}`}
-                      className={`px-2 py-1 rounded-md text-[11px] font-medium text-left truncate transition-colors ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium text-left truncate transition-colors border ${
                         active
-                          ? 'bg-white/[0.12] text-white border border-white/[0.12]'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
+                          ? 'bg-slate-800 text-white border-slate-700 font-semibold'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border-transparent'
                       }`}
                     >
                       {r.label}
@@ -490,7 +490,7 @@ function App() {
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-xs text-slate-300">
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">
               <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span className="truncate font-medium">
                 {ROLES.find((r) => r.id === userRole)?.label || userRole.toUpperCase()}
@@ -503,7 +503,7 @@ function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center gap-1.5 transition-colors"
+              className="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 flex items-center justify-center gap-1.5 transition-colors"
               title={theme === 'dark' ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
             >
               {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-slate-300" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
@@ -514,8 +514,8 @@ function App() {
               onClick={toggleLargeText}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
                 isLargeText
-                  ? 'bg-white text-slate-950 border-white'
-                  : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300'
+                  ? 'btn-obsidian-primary border-transparent'
+                  : 'border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300'
               }`}
               title="Perbesar ukuran teks"
             >
@@ -524,7 +524,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-300 transition-colors"
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 transition-colors"
               title="Info Akses LAN"
             >
               <Globe className="w-3.5 h-3.5" />
@@ -540,7 +540,7 @@ function App() {
             <button
               type="button"
               onClick={handleLogout}
-              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-rose-500/15 hover:border-rose-500/30 text-slate-400 hover:text-rose-300 transition-colors shrink-0"
+              className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-rose-950 hover:border-rose-800 text-slate-400 hover:text-rose-300 transition-colors shrink-0"
               title="Keluar"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -552,9 +552,9 @@ function App() {
       {/* ==================== RIGHT WORKSPACE SHELL ==================== */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* MOBILE TOP HEADER */}
-        <header className="md:hidden bg-[#0e121a]/95 backdrop-blur-md border-b border-white/[0.07] sticky top-0 z-50 px-3.5 py-2.5 flex justify-between items-center gap-2">
+        <header className="md:hidden bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-50 px-3.5 py-2.5 flex justify-between items-center gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-white shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -567,7 +567,7 @@ function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300"
+              className="p-1.5 rounded-lg border border-slate-800 bg-slate-800 text-slate-300"
               title="Ganti Tema"
             >
               {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -575,7 +575,7 @@ function App() {
             <button
               type="button"
               onClick={toggleLargeText}
-              className={`p-1.5 rounded-lg border ${isLargeText ? 'bg-white text-slate-950 border-white' : 'border-white/[0.08] bg-white/[0.03] text-slate-300'}`}
+              className={`p-1.5 rounded-lg border ${isLargeText ? 'btn-obsidian-primary border-transparent' : 'border-slate-800 bg-slate-800 text-slate-300'}`}
               title="Teks Besar"
             >
               <Type className="w-3.5 h-3.5" />
@@ -583,7 +583,7 @@ function App() {
             <button
               type="button"
               onClick={handleLogout}
-              className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] text-rose-300"
+              className="p-1.5 rounded-lg border border-slate-800 bg-slate-800 text-rose-400"
               title="Keluar"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -592,7 +592,7 @@ function App() {
         </header>
 
         {/* BETTER STACK STYLE HERO STATUS HEADER */}
-        <section className="border-b border-white/[0.06] bg-[#0b0e14] px-4 sm:px-8 pt-5 pb-4">
+        <section className="border-b border-slate-800 bg-slate-950 px-4 sm:px-8 pt-5 pb-4">
           <div className="max-w-6xl mx-auto space-y-4">
             {/* Breadcrumb */}
             <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -638,7 +638,7 @@ function App() {
                   <button
                     type="button"
                     onClick={() => setTab('tickets')}
-                    className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
+                    className="px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
                   >
                     <Shield className="w-3.5 h-3.5 text-slate-400" />
                     <span>Insiden ({openTicketCount})</span>
@@ -647,7 +647,7 @@ function App() {
                 <button
                   type="button"
                   onClick={() => setShowShareModal(true)}
-                  className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
                 >
                   <Globe className="w-3.5 h-3.5 text-slate-400" />
                   <span>Akses LAN</span>
@@ -655,7 +655,7 @@ function App() {
                 <button
                   type="button"
                   onClick={loadAll}
-                  className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-white/[0.02] hover:bg-white/[0.07] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
                   <span>Refresh</span>
@@ -666,19 +666,19 @@ function App() {
             {/* Metric Cards (Hidden on Map tab to maximize map canvas) */}
             {tab !== 'map' && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
                   <div className="text-xs text-slate-400">Status RouterOS</div>
                   <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
                     {mtStatus?.connected ? `Online · ${mtStatus.latency_ms}ms` : 'Standby'}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
                   <div className="text-xs text-slate-400">Insiden Terbuka</div>
                   <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
                     {openTicketCount} {openTicketCount === 0 ? 'Normal' : 'Gangguan'}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-[#11151f] px-4 py-3">
+                <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
                   <div className="text-xs text-slate-400">Pelanggan &amp; Tagihan</div>
                   <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight text-white tabular-nums">
                     {stats ? `${stats.active_customers} Aktif · ${stats.unpaid_invoices} Pending` : '—'}
@@ -704,10 +704,15 @@ function App() {
             </>
           )}
         </main>
+
+        {/* FOOTER (Di dalam kolom kanan agar sejajar dengan konten, bukan kolom ketiga) */}
+        <footer className="border-t border-slate-800 bg-slate-950 py-3 px-4 sm:px-8 text-center text-[11px] text-slate-500 hidden md:block font-mono">
+          NetGuard Hub &bull; {serverInfo?.web_url || 'http://localhost:8080'} &bull; Role: {userRole.toUpperCase()} &bull; Sanggrahan Bangsalsari
+        </footer>
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0e121a]/95 backdrop-blur-lg border-t border-white/[0.08] flex items-center justify-around px-1 py-1.5">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 flex items-center justify-around px-1 py-1.5">
         {tabs.map((t) => {
           const TabIcon = t.Icon;
           const active = tab === t.id;
@@ -798,10 +803,6 @@ function App() {
         </div>
       )}
 
-      {/* FOOTER */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-3 text-center text-[11px] text-slate-600 hidden md:block font-mono">
-        NetGuard Hub &bull; {serverInfo?.web_url || 'http://localhost:8080'} &bull; Role: {userRole.toUpperCase()} &bull; Sanggrahan Bangsalsari
-      </footer>
     </div>
   );
 }

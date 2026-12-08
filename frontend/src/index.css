@@ -30,24 +30,39 @@ html:not(.dark) {
 }
 
 html:not(.dark) body,
-html:not(.dark) .bg-slate-950 {
+html:not(.dark) .bg-slate-950,
+html:not(.dark) .bg-slate-950\/95,
+html:not(.dark) .bg-slate-950\/90 {
   background-color: #f8fafc !important;
   color: #0f172a !important;
 }
 
+html:not(.dark) .bg-slate-950\/80,
+html:not(.dark) .bg-slate-950\/70,
+html:not(.dark) .bg-slate-950\/60,
+html:not(.dark) .bg-slate-950\/50 {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
 html:not(.dark) .bg-slate-900,
+html:not(.dark) .bg-slate-900\/95,
 html:not(.dark) .bg-slate-900\/90,
 html:not(.dark) .bg-slate-900\/80,
+html:not(.dark) .bg-slate-900\/70,
 html:not(.dark) .bg-slate-900\/60,
-html:not(.dark) .bg-slate-900\/95 {
+html:not(.dark) .bg-slate-900\/50,
+html:not(.dark) .bg-slate-900\/40 {
   background-color: #ffffff !important;
   color: #0f172a !important;
   border-color: #e2e8f0 !important;
 }
 
 html:not(.dark) .bg-slate-800,
+html:not(.dark) .bg-slate-800\/90,
 html:not(.dark) .bg-slate-800\/80,
 html:not(.dark) .bg-slate-800\/60,
+html:not(.dark) .bg-slate-800\/50,
 html:not(.dark) .bg-slate-800\/40,
 html:not(.dark) .bg-slate-800\/30 {
   background-color: #f1f5f9 !important;
@@ -55,6 +70,7 @@ html:not(.dark) .bg-slate-800\/30 {
   border-color: #e2e8f0 !important;
 }
 
+html:not(.dark) .hover\:bg-slate-800\/50:hover,
 html:not(.dark) .hover\:bg-slate-800\/40:hover,
 html:not(.dark) .hover\:bg-slate-800\/30:hover,
 html:not(.dark) .hover\:bg-slate-800:hover,
@@ -62,12 +78,75 @@ html:not(.dark) .hover\:bg-slate-700:hover {
   background-color: #e2e8f0 !important;
 }
 
+html:not(.dark) .border-slate-900,
 html:not(.dark) .border-slate-800,
 html:not(.dark) .border-slate-800\/80,
 html:not(.dark) .border-slate-800\/60,
 html:not(.dark) .border-slate-800\/40,
 html:not(.dark) .border-slate-700 {
   border-color: #e2e8f0 !important;
+}
+
+/* Soft Tinted Badges & Alerts in Light Mode */
+html:not(.dark) .bg-cyan-950,
+html:not(.dark) .bg-cyan-950\/90,
+html:not(.dark) .bg-cyan-950\/80,
+html:not(.dark) .bg-cyan-950\/70,
+html:not(.dark) .bg-cyan-950\/40 {
+  background-color: #ecfeff !important;
+  border-color: #a5f3fc !important;
+}
+
+html:not(.dark) .bg-emerald-950,
+html:not(.dark) .bg-emerald-950\/80,
+html:not(.dark) .bg-emerald-950\/70,
+html:not(.dark) .bg-emerald-950\/60,
+html:not(.dark) .bg-emerald-950\/40 {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+}
+
+html:not(.dark) .bg-rose-950,
+html:not(.dark) .bg-rose-950\/80,
+html:not(.dark) .bg-rose-950\/70,
+html:not(.dark) .bg-rose-950\/60,
+html:not(.dark) .bg-rose-950\/40 {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+
+html:not(.dark) .bg-amber-950,
+html:not(.dark) .bg-amber-950\/95,
+html:not(.dark) .bg-amber-950\/80,
+html:not(.dark) .bg-amber-950\/70,
+html:not(.dark) .bg-amber-950\/60,
+html:not(.dark) .bg-amber-950\/30 {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+}
+
+html:not(.dark) .text-cyan-200,
+html:not(.dark) .text-cyan-300,
+html:not(.dark) .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html:not(.dark) .text-emerald-200,
+html:not(.dark) .text-emerald-300,
+html:not(.dark) .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html:not(.dark) .text-rose-200,
+html:not(.dark) .text-rose-300,
+html:not(.dark) .text-rose-400 {
+  color: #be123c !important;
+}
+
+html:not(.dark) .text-amber-200,
+html:not(.dark) .text-amber-300,
+html:not(.dark) .text-amber-400 {
+  color: #b45309 !important;
 }
 
 /* Typography High-Contrast for Light Mode */
@@ -86,7 +165,22 @@ html:not(.dark) .text-slate-400 {
 }
 
 html:not(.dark) .text-slate-500 {
-  color: #94a3b8 !important;
+  color: #64748b !important;
+}
+
+/* Pertahankan teks putih pada tombol solid berwarna di Light Mode */
+html:not(.dark) .bg-rose-600,
+html:not(.dark) .bg-rose-600\/90,
+html:not(.dark) .bg-cyan-600,
+html:not(.dark) .bg-emerald-600,
+html:not(.dark) .bg-indigo-600,
+html:not(.dark) .bg-blue-600,
+html:not(.dark) .bg-amber-600,
+html:not(.dark) .bg-rose-600 .text-white,
+html:not(.dark) .bg-cyan-600 .text-white,
+html:not(.dark) .bg-emerald-600 .text-white,
+html:not(.dark) .bg-indigo-600 .text-white {
+  color: #ffffff !important;
 }
 
 /* Inputs & Form Controls in Light Mode */
@@ -128,29 +222,66 @@ html.dark {
 }
 
 html.dark body,
-html.dark .bg-slate-950 {
+html.dark .bg-slate-950,
+html.dark .bg-slate-950\/95,
+html.dark .bg-slate-950\/90 {
   background-color: #0b0e14 !important;
 }
 
+html.dark .bg-slate-950\/80,
+html.dark .bg-slate-950\/70,
+html.dark .bg-slate-950\/60,
+html.dark .bg-slate-950\/50 {
+  background-color: #0d1119 !important;
+}
+
 html.dark .bg-slate-900,
-html.dark .bg-slate-900\/90,
 html.dark .bg-slate-900\/95,
+html.dark .bg-slate-900\/90,
+html.dark .bg-slate-900\/80,
+html.dark .bg-slate-900\/70,
 html.dark .bg-slate-900\/60,
+html.dark .bg-slate-900\/50,
 html.dark .bg-slate-900\/40 {
   background-color: #11151f !important;
 }
 
 html.dark .bg-slate-800,
+html.dark .bg-slate-800\/90,
 html.dark .bg-slate-800\/80,
-html.dark .bg-slate-800\/60 {
+html.dark .bg-slate-800\/60,
+html.dark .bg-slate-800\/50 {
   background-color: #171c28 !important;
 }
 
+html.dark .hover\:bg-slate-800\/50:hover,
+html.dark .hover\:bg-slate-800\/40:hover,
+html.dark .hover\:bg-slate-800\/30:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+html.dark .border-slate-900,
 html.dark .border-slate-800,
 html.dark .border-slate-800\/80,
 html.dark .border-slate-800\/90,
 html.dark .border-slate-700 {
   border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Tombol aksi utama Obsidian (kontras tinggi di Dark & Light mode) */
+.btn-obsidian-primary {
+  background-color: #0f172a;
+  color: #ffffff !important;
+}
+.btn-obsidian-primary:hover {
+  background-color: #1e293b;
+}
+html.dark .btn-obsidian-primary {
+  background-color: #f8fafc;
+  color: #0b0e14 !important;
+}
+html.dark .btn-obsidian-primary:hover {
+  background-color: #e2e8f0;
 }
 
 /* Leaflet map tile rendering fixes: cegah gambar pecah/hilang saat zoom */
