@@ -1,6 +1,13 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { API, isGitHubPages } from './api';
+import {
+  API,
+  isStaticFallbackError,
+  getDemoUsersList,
+  addDemoUser,
+  updateDemoUser,
+  deleteDemoUser
+} from './api';
 import {
   UserCheck,
   UserPlus,
@@ -20,6 +27,7 @@ import { useToast } from './NotificationContext';
 export default function UserManagement({ isLargeText }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
 
@@ -42,18 +50,14 @@ export default function UserManagement({ isLargeText }) {
     setLoading(true);
     try {
       const res = await axios.get(`${API}/users`);
-      if (res.data?.data) {
+      if (res.data && typeof res.data === 'object' && Array.isArray(res.data.data)) {
         setUsers(res.data.data);
+        return;
       }
-    } catch {
-      // Mock data untuk GitHub Pages / offline demo
-      if (isGitHubPages) {
-        setUsers([
-          { id: 1, username: 'admin', role: 'admin', full_name: 'Super Administrator (Rois)', phone: '081234567890', created_at: '2026-11-20 08:00:00' },
-          { id: 2, username: 'noc', role: 'noc', full_name: 'NOC Monitoring Specialist', phone: '081234567891', created_at: '2026-11-20 08:00:00' },
-          { id: 3, username: 'teknisi', role: 'teknisi', full_name: 'Teknisi Lapangan & PSB', phone: '081234567892', created_at: '2026-11-20 08:00:00' },
-          { id: 4, username: 'bendahara', role: 'bendahara', full_name: 'Bendahara & Billing Specialist', phone: '081234567893', created_at: '2026-11-20 08:00:00' },
-        ]);
+      throw { code: 'ERR_STATIC_HTML', response: { status: 404 } };
+    } catch (err) {
+      if (isStaticFallbackError(err)) {
+        setUsers(getDemoUsersList());
       } else {
         showToast('Gagal memuat daftar pengguna. Pastikan Anda masuk sebagai Administrator.', 'error');
       }
@@ -68,20 +72,32 @@ export default function UserManagement({ isLargeText }) {
 
   const handleAddUser = async (e) => {
     e.preventDefault();
-    if (!formUsername || !formPassword || !formFullName) {
+    if (saving) return;
+    const cleanUser = formUsername.trim().toLowerCase();
+    const cleanPass = formPassword.trim();
+    const cleanName = formFullName.trim();
+    if (!cleanUser || !cleanPass || !cleanName) {
       showToast('Harap lengkapi username, kata sandi, dan nama lengkap.', 'warning');
       return;
     }
+    if (cleanPass.length < 6) {
+      showToast('Kata sandi minimal 6 karakter.', 'warning');
+      return;
+    }
 
+    setSaving(true);
     try {
-      await axios.post(`${API}/users`, {
-        username: formUsername.trim().toLowerCase(),
-        password: formPassword.trim(),
+      const res = await axios.post(`${API}/users`, {
+        username: cleanUser,
+        password: cleanPass,
         role: formRole,
-        full_name: formFullName.trim(),
+        full_name: cleanName,
         phone: formPhone.trim(),
       });
-      showToast(`Pengguna ${formUsername} (${formRole.toUpperCase()}) berhasil dibuat!`, 'success');
+      if (!res.data || typeof res.data !== 'object') {
+        throw { code: 'ERR_STATIC_HTML', response: { status: 404 } };
+      }
+      showToast(`Pengguna ${cleanUser} (${formRole.toUpperCase()}) berhasil dibuat!`, 'success');
       setShowAddModal(false);
       setFormUsername('');
       setFormPassword('');
@@ -89,7 +105,30 @@ export default function UserManagement({ isLargeText }) {
       setFormPhone('');
       fetchUsers();
     } catch (err) {
+      if (isStaticFallbackError(err)) {
+        const result = await addDemoUser({
+          username: cleanUser,
+          password: cleanPass,
+          role: formRole,
+          full_name: cleanName,
+          phone: formPhone.trim(),
+        });
+        if (!result.ok) {
+          showToast(result.error || 'Gagal menambahkan pengguna baru.', 'warning');
+          return;
+        }
+        showToast(`Pengguna ${cleanUser} (${formRole.toUpperCase()}) berhasil dibuat!`, 'success');
+        setShowAddModal(false);
+        setFormUsername('');
+        setFormPassword('');
+        setFormFullName('');
+        setFormPhone('');
+        setUsers(getDemoUsersList());
+        return;
+      }
       showToast(err.response?.data?.error || 'Gagal menambahkan pengguna baru.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -103,20 +142,46 @@ export default function UserManagement({ isLargeText }) {
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editingUser) return;
+    if (!editingUser || saving) return;
+    if (editPassword.trim() && editPassword.trim().length < 6) {
+      showToast('Kata sandi baru minimal 6 karakter.', 'warning');
+      return;
+    }
 
+    setSaving(true);
     try {
-      await axios.patch(`${API}/users/${editingUser.id}`, {
+      const res = await axios.patch(`${API}/users/${editingUser.id}`, {
         full_name: editFullName.trim(),
         role: editRole,
         phone: editPhone.trim(),
         password: editPassword.trim() || undefined,
       });
+      if (!res.data || typeof res.data !== 'object') {
+        throw { code: 'ERR_STATIC_HTML', response: { status: 404 } };
+      }
       showToast(`Data pengguna ${editingUser.username} berhasil diperbarui!`, 'success');
       setEditingUser(null);
       fetchUsers();
     } catch (err) {
+      if (isStaticFallbackError(err)) {
+        const result = await updateDemoUser(editingUser.id, {
+          full_name: editFullName.trim(),
+          role: editRole,
+          phone: editPhone.trim(),
+          password: editPassword.trim() || undefined,
+        });
+        if (!result.ok) {
+          showToast(result.error || 'Gagal memperbarui pengguna.', 'warning');
+          return;
+        }
+        showToast(`Data pengguna ${editingUser.username} berhasil diperbarui!`, 'success');
+        setEditingUser(null);
+        setUsers(getDemoUsersList());
+        return;
+      }
       showToast(err.response?.data?.error || 'Gagal memperbarui pengguna.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -136,10 +201,23 @@ export default function UserManagement({ isLargeText }) {
     if (!confirmed) return;
 
     try {
-      await axios.delete(`${API}/users/${u.id}`);
+      const res = await axios.delete(`${API}/users/${u.id}`);
+      if (!res.data || typeof res.data !== 'object') {
+        throw { code: 'ERR_STATIC_HTML', response: { status: 404 } };
+      }
       showToast(`Akun ${u.username} berhasil dihapus.`, 'info');
       fetchUsers();
     } catch (err) {
+      if (isStaticFallbackError(err)) {
+        const result = deleteDemoUser(u.id);
+        if (!result.ok) {
+          showToast(result.error || 'Gagal menghapus pengguna.', 'warning');
+          return;
+        }
+        showToast(`Akun ${u.username} berhasil dihapus.`, 'info');
+        setUsers(getDemoUsersList());
+        return;
+      }
       showToast(err.response?.data?.error || 'Gagal menghapus pengguna.', 'error');
     }
   };
@@ -212,7 +290,7 @@ export default function UserManagement({ isLargeText }) {
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className={`px-5 rounded-xl font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow-md shadow-cyan-950/40 flex items-center justify-center gap-2 transition ${
+            className={`px-5 rounded-xl font-semibold btn-obsidian-primary shadow-sm flex items-center justify-center gap-2 transition ${
               isLargeText ? 'h-12 text-base' : 'h-10 text-xs'
             }`}
           >
@@ -288,7 +366,7 @@ export default function UserManagement({ isLargeText }) {
 
       {/* MODAL TAMBAH USER BARU */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-lg flex items-center gap-2">
@@ -333,10 +411,11 @@ export default function UserManagement({ isLargeText }) {
                   <label className="block text-slate-300 font-semibold mb-1">Kata Sandi</label>
                   <input
                     required
+                    minLength={6}
                     type="password"
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
-                    placeholder="Kata sandi aman"
+                    placeholder="Minimal 6 karakter"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white text-sm outline-none focus:border-cyan-500 font-mono"
                   />
                 </div>
@@ -377,10 +456,11 @@ export default function UserManagement({ isLargeText }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition flex items-center gap-1.5"
+                  disabled={saving}
+                  className="px-5 py-2.5 rounded-xl font-semibold btn-obsidian-primary disabled:opacity-50 transition flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Simpan Pengguna</span>
+                  <span>{saving ? 'Menyimpan...' : 'Simpan Pengguna'}</span>
                 </button>
               </div>
             </form>
@@ -390,7 +470,7 @@ export default function UserManagement({ isLargeText }) {
 
       {/* MODAL EDIT USER */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-lg flex items-center gap-2">
@@ -467,10 +547,11 @@ export default function UserManagement({ isLargeText }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition flex items-center gap-1.5"
+                  disabled={saving}
+                  className="px-5 py-2.5 rounded-xl font-semibold btn-obsidian-primary disabled:opacity-50 transition flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Simpan Perubahan</span>
+                  <span>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
                 </button>
               </div>
             </form>

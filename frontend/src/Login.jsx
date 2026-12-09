@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { API, isGitHubPages } from './api';
+import { API, isGitHubPages, verifyDemoLogin } from './api';
 import { Shield, ShieldAlert, AlertCircle, Eye, EyeOff, Lock, User, ArrowRight, Loader2, Sun, Moon } from 'lucide-react';
 
 export default function Login({ onLoginSuccess }) {
@@ -114,32 +114,17 @@ export default function Login({ onLoginSuccess }) {
         err.code === 'ERR_NETWORK' ||
         err.code === 'ERR_STATIC_HTML';
       if (isOnlineStatic) {
-        let validRole = null;
-        let fullName = '';
-        if (u === 'admin' && p === 'rois_admin') {
-          validRole = 'admin';
-          fullName = 'Super Administrator (Rois)';
-        } else if (u === 'noc' && p === 'noc_admin') {
-          validRole = 'noc';
-          fullName = 'NOC Specialist (Monitoring)';
-        } else if (u === 'teknisi' && p === 'teknisi_admin') {
-          validRole = 'teknisi';
-          fullName = 'Teknisi Lapangan & PSB';
-        } else if (u === 'bendahara' && p === 'bendahara_admin') {
-          validRole = 'bendahara';
-          fullName = 'Bendahara & Billing Specialist';
-        }
-
-        if (validRole) {
+        const matched = await verifyDemoLogin(u, p);
+        if (matched) {
           const token = 'gh_' + Date.now();
           localStorage.removeItem('guardhub_lockout_until');
           localStorage.removeItem('guardhub_fail_count');
           localStorage.setItem('guardhub_token', token);
-          localStorage.setItem('guardhub_user', u);
-          localStorage.setItem('guardhub_role', validRole);
-          localStorage.setItem('guardhub_fullname', fullName);
+          localStorage.setItem('guardhub_user', matched.username);
+          localStorage.setItem('guardhub_role', matched.role);
+          localStorage.setItem('guardhub_fullname', matched.full_name);
           axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-          onLoginSuccess(u, validRole, fullName);
+          onLoginSuccess(matched.username, matched.role, matched.full_name);
           return;
         }
 

@@ -462,15 +462,15 @@ html.dark ::-webkit-scrollbar-thumb {
 }
 
 .animate-fade-in-up {
-  animation: fadeInUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeInUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-fade-in-down {
-  animation: fadeInDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeInDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-scale-in {
-  animation: scaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: scaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-pulse-glow {
